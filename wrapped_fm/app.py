@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from flask import Flask, request
+from flask import Flask, redirect, request
 from werkzeug.exceptions import HTTPException
 
 from .config import TEMP_ARTWORK_MAX_BYTES
@@ -18,6 +18,26 @@ from .routes import bp as routes_bp
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
+PAGES = {
+    "index": "/",
+    "templates": "/templates",
+    "stats": "/stats",
+    "marketplace": "/marketplace",
+    "editor": "/editor",
+    "lastfm-wrapped": "/lastfm-wrapped",
+    "navidrome-wrapped": "/navidrome-wrapped",
+    "spotify-wrapped-alternative": "/spotify-wrapped-alternative",
+}
+PAGE_PATHS = set(PAGES.values())
+
+
+def _canonical_page_path(path: str):
+    if path.endswith(".html"):
+        return PAGES.get(path[1:-5])
+    stripped = path.rstrip("/")
+    if stripped != path and stripped in PAGE_PATHS:
+        return stripped
+    return None
 
 
 def create_app() -> Flask:
@@ -27,6 +47,16 @@ def create_app() -> Flask:
     app.register_blueprint(api_v1_bp)
     init_rate_limiter(app)
     apply_registered_limits(app)
+
+    @app.before_request
+    def redirect_duplicate_pages():
+        if request.method not in ("GET", "HEAD"):
+            return None
+        target = _canonical_page_path(request.path)
+        if target is None:
+            return None
+        query = request.query_string.decode("latin-1")
+        return redirect(f"{target}?{query}" if query else target, code=301)
 
     @app.errorhandler(404)
     def page_not_found(e):

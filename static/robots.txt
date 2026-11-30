@@ -7,5 +7,9 @@ Disallow: /artwork/
 Disallow: /metrics/
 Disallow: /admin
 Disallow: /template-assets/
+Disallow: /internal/
+Disallow: /navidrome-proxy/
+Disallow: /badge/
+Disallow: /img/artist
 
 Sitemap: https://wrapped.devmatei.com/sitemap.xml
