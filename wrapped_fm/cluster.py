@@ -6,11 +6,14 @@ node setup (no CLUSTER_SECRET) never makes any of these calls.
 
 from __future__ import annotations
 
+import base64
 import hmac
+import json
 import logging
 import os
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
@@ -22,6 +25,7 @@ from .config import (
     CLUSTER_PRIMARY,
     CLUSTER_SECRET,
     CLUSTER_STATE_DIR,
+    CLUSTER_SYNC_INTERVAL,
     CLUSTER_TIMEOUT,
     NODE_ID,
 )
@@ -36,9 +40,17 @@ logger = logging.getLogger("wrapped_fm")
 _running: Dict[str, threading.Lock] = {}
 _running_guard = threading.Lock()
 
+OUTBOX_LIMIT = 500
+PRIMARY_RETRY_AFTER = 30.0
+_primary_down_until = 0.0
+
 
 class PrimaryUnavailableError(Exception):
     """Raised when the primary node can't be reached."""
+
+
+class OutboxFullError(Exception):
+    """Raised when too many writes are already waiting for the primary."""
 
 
 class ForwardedError(Exception):
@@ -85,7 +97,8 @@ def peer_get(base: str, path: str, **kwargs) -> requests.Response:
 
 def peer_post(base: str, path: str, **kwargs) -> requests.Response:
     kwargs.setdefault("timeout", CLUSTER_TIMEOUT)
-    return requests.post(f"{base}{path}", headers=_headers(), **kwargs)
+    headers = {**(kwargs.pop("headers", None) or {}), **_headers()}
+    return requests.post(f"{base}{path}", headers=headers, **kwargs)
 
 
 def fetch_from_peers(path: str) -> Optional[requests.Response]:
@@ -117,22 +130,100 @@ def push_to_peers(path: str, payload: Dict[str, Any]) -> None:
     threading.Thread(target=run, name="cluster-push", daemon=True).start()
 
 
+def _mark_primary_down() -> None:
+    global _primary_down_until
+    _primary_down_until = time.time() + PRIMARY_RETRY_AFTER
+
+
 def call_primary(action: str, **kwargs) -> Dict[str, Any]:
+    # skip the timeout for a bit once we know the primary is down
+    if time.time() < _primary_down_until:
+        raise PrimaryUnavailableError
     try:
         response = peer_post(CLUSTER_PRIMARY, f"/internal/templates/{action}", **kwargs)
     except requests.RequestException as error:
         logger.warning("Primary unreachable for %s: %s", action, error)
+        _mark_primary_down()
         raise PrimaryUnavailableError from error
     try:
         body = response.json()
     except ValueError:
         body = {}
     if response.status_code >= 500:
+        _mark_primary_down()
         raise PrimaryUnavailableError
     if response.status_code >= 400:
         description = body.get("description") if isinstance(body, dict) else None
         raise ForwardedError(response.status_code, description or "Request failed.")
     return body if isinstance(body, dict) else {}
+
+
+def _outbox() -> Path:
+    return Path(CLUSTER_STATE_DIR) / "outbox"
+
+
+def outbox_size() -> int:
+    try:
+        return sum(1 for name in os.listdir(_outbox()) if name.endswith(".json"))
+    except OSError:
+        return 0
+
+
+def queue_for_primary(action: str, *, json_body=None, data=None, files=None, headers=None) -> None:
+    """Keep a write on disk until the primary is back."""
+    if outbox_size() >= OUTBOX_LIMIT:
+        raise OutboxFullError
+    entry = {
+        "action": action,
+        "json": json_body,
+        "data": data,
+        "headers": headers,
+        "files": {
+            field: [name, base64.b64encode(content).decode("ascii"), content_type]
+            for field, (name, content, content_type) in (files or {}).items()
+        },
+    }
+    directory = _outbox()
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"{time.time_ns():020d}-{uuid.uuid4().hex[:8]}.json"
+    tmp_path = directory / f".{name}.tmp"
+    tmp_path.write_text(json.dumps(entry), encoding="utf-8")
+    os.replace(tmp_path, directory / name)
+
+
+def flush_outbox() -> int:
+    """Send queued writes to the primary in order. Returns how many are still waiting."""
+    try:
+        names = sorted(name for name in os.listdir(_outbox()) if name.endswith(".json"))
+    except OSError:
+        return 0
+    for index, name in enumerate(names):
+        path = _outbox() / name
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            files = {
+                field: (item[0], base64.b64decode(item[1]), item[2])
+                for field, item in (entry.get("files") or {}).items()
+            }
+            kwargs = {key: entry[key] for key in ("json", "data", "headers") if entry.get(key) is not None}
+            if files:
+                kwargs["files"] = files
+            action = entry["action"]
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            logger.warning("Dropping unreadable outbox entry %s", name)
+            path.unlink(missing_ok=True)
+            continue
+        try:
+            response = peer_post(CLUSTER_PRIMARY, f"/internal/templates/{action}", **kwargs)
+        except requests.RequestException as error:
+            logger.info("Primary still unreachable, %d queued: %s", len(names) - index, error)
+            return len(names) - index
+        if response.status_code >= 500:
+            return len(names) - index
+        if response.status_code >= 400:
+            logger.warning("Primary rejected queued %s (%s), dropping it", action, response.status_code)
+        path.unlink(missing_ok=True)
+    return 0
 
 
 def _claim(key: str, interval: float) -> bool:
@@ -183,3 +274,8 @@ def every(key: str, interval: float, job: Callable[[], Any]) -> None:
             lock.release()
 
     threading.Thread(target=run, name=f"cluster-{key}", daemon=True).start()
+
+
+def maybe_flush_outbox() -> None:
+    if is_replica() and outbox_size():
+        every("outbox", CLUSTER_SYNC_INTERVAL, flush_outbox)

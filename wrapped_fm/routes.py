@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+from typing import Optional
 
 import requests
 from flask import (
@@ -99,6 +100,12 @@ from .turnstile import require_turnstile
 
 logger = logging.getLogger("wrapped_fm")
 bp = Blueprint("wrapped_routes", __name__)
+SUBMISSION_ID_HEADER = "X-Wrapped-Submission-Id"
+
+
+@bp.before_app_request
+def _flush_queued_template_writes():
+    cluster.maybe_flush_outbox()
 SUPPORTED_STATS_SERVICES = {"listenbrainz", "sonosphere", "lastfm", "librefm"}
 LASTFM_FAMILY_SERVICES = {"lastfm", "librefm"}
 # raster only, no SVG (can carry scripts and we serve it from our origin)
@@ -346,13 +353,36 @@ def record_template_use_api(slug: str) -> Response:
 def submit_template_api() -> Response:
     payload = request.get_json(silent=True) or {}
     if cluster.is_replica():
-        return jsonify(_forward_to_primary("submit", json=payload))
+        return jsonify(_forward_or_queue_submission(payload))
     return jsonify(_submit_template(payload))
 
 
-def _submit_template(payload) -> dict:
+def _forward_or_queue_submission(payload) -> dict:
     try:
-        submission = template_store.submit_template(payload)
+        return cluster.call_primary("submit", json=payload)
+    except cluster.ForwardedError as exc:
+        abort(exc.status, description=exc.description)
+    except cluster.PrimaryUnavailableError:
+        pass
+    try:
+        template_store.validate_submission(payload)
+    except (template_store.TemplateInvalidError, template_store.CreatorInvalidError) as exc:
+        abort(400, description=str(exc))
+    submission_id = template_store.new_submission_id()
+    _queue_for_primary("submit", json_body=payload, headers={SUBMISSION_ID_HEADER: submission_id})
+    return {"ok": True, "submission_id": submission_id, "status": "pending_review"}
+
+
+def _queue_for_primary(action: str, **kwargs) -> None:
+    try:
+        cluster.queue_for_primary(action, **kwargs)
+    except cluster.OutboxFullError:
+        abort(503, description="Templates are read only for a bit, try again in a few minutes.")
+
+
+def _submit_template(payload, submission_id: Optional[str] = None) -> dict:
+    try:
+        submission = template_store.submit_template(payload, submission_id)
     except template_store.TemplateInvalidError as exc:
         abort(400, description=str(exc))
     except template_store.CreatorInvalidError as exc:
@@ -370,7 +400,7 @@ def _forward_to_primary(action: str, **kwargs) -> dict:
     except cluster.ForwardedError as exc:
         abort(exc.status, description=exc.description)
     except cluster.PrimaryUnavailableError:
-        abort(503, description="Templates are read only for a bit, try again in a few minutes.")
+        abort(503, description="Reviews need the main node, and it's down right now. Try again once it's back.")
 
 
 @bp.route("/api/templates/asset", methods=["POST"])
@@ -390,11 +420,17 @@ def upload_template_asset_api() -> Response:
     if content_type not in ALLOWED_ARTWORK_TYPES:
         abort(400, description="Asset must be a PNG, JPEG, WebP, or GIF image")
     if cluster.is_replica():
-        return jsonify(_forward_to_primary(
-            "asset",
-            data={"slug": slug},
-            files={"asset": (uploaded_file.filename, data, content_type)},
-        ))
+        files = {"asset": (uploaded_file.filename, data, content_type)}
+        try:
+            return jsonify(cluster.call_primary("asset", data={"slug": slug}, files=files))
+        except cluster.ForwardedError as exc:
+            abort(exc.status, description=exc.description)
+        except cluster.PrimaryUnavailableError:
+            pass
+        # keep a local copy so the editor preview works, and send it on later
+        result = _store_template_asset(slug, uploaded_file.filename, data)
+        _queue_for_primary("asset", data={"slug": slug}, files=files)
+        return jsonify(result)
     return jsonify(_store_template_asset(slug, uploaded_file.filename, data))
 
 
@@ -644,7 +680,9 @@ def _internal(handler):
 
 @bp.route("/internal/templates/submit", methods=["POST"])
 def internal_submit_template() -> Response:
-    return _internal(lambda: _submit_template(request.get_json(silent=True) or {}))
+    return _internal(lambda: _submit_template(
+        request.get_json(silent=True) or {}, request.headers.get(SUBMISSION_ID_HEADER)
+    ))
 
 
 @bp.route("/internal/templates/asset", methods=["POST"])

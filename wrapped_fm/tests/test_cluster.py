@@ -15,6 +15,7 @@ import requests
 from wrapped_fm import badge_store, cluster, metrics, routes, temp_artwork
 from wrapped_fm import templates as store
 from wrapped_fm.app import create_app
+from wrapped_fm.tests.test_templates import _valid_template
 
 AUTH = {"Authorization": "Bearer s3cret"}
 
@@ -41,6 +42,7 @@ class NodeTestCase(unittest.TestCase):
         self.patch(cluster, "CLUSTER_SECRET", "s3cret")
         self.patch(cluster, "CLUSTER_PEERS", [])
         self.patch(cluster, "CLUSTER_PRIMARY", "")
+        self.patch(cluster, "_primary_down_until", 0.0)
         self.patch(temp_artwork, "TEMP_ARTWORK_DIR", self.dir / "artwork")
         self.patch(badge_store, "BADGE_SNAPSHOT_DIR", str(self.dir / "badges"))
         for attr in ("TEMPLATE_LIBRARY_DIR", "TEMPLATE_ASSET_DIR", "TEMPLATE_SUBMISSION_DIR", "TEMPLATE_CREATOR_DIR"):
@@ -214,22 +216,35 @@ class RouteTests(NodeTestCase):
         self.assertEqual(body["count"], 1201)
         self.assertEqual(client.get("/metrics/stats").get_json()["services"]["navidrome"], 1)
 
-    def test_replica_forwards_submissions_and_reports_a_down_primary(self):
+    def test_replica_forwards_submissions_and_queues_them_while_primary_is_down(self):
         self.patch(cluster, "CLUSTER_PRIMARY", "http://homelab")
         client = self.client()
+        submission = {"creator": {"secret": "a" * 24, "name": "Matei"}, "template": _valid_template()}
 
         with mock.patch.object(cluster, "peer_post", return_value=_response(body={"ok": True, "submission_id": "abc"})) as post:
             ok = client.post("/api/templates/submit", json={"template": {}})
         with mock.patch.object(cluster, "peer_post", return_value=_response(400, {"description": "Bad template."})):
             bad = client.post("/api/templates/submit", json={"template": {}})
         with mock.patch.object(cluster, "peer_post", side_effect=requests.ConnectionError("down")):
-            down = client.post("/api/templates/submit", json={"template": {}})
+            invalid = client.post("/api/templates/submit", json={"template": {}})
+            queued = client.post("/api/templates/submit", json=submission)
 
         self.assertEqual(ok.get_json()["submission_id"], "abc")
         post.assert_called_once_with("http://homelab", "/internal/templates/submit", json={"template": {}})
         self.assertEqual(bad.status_code, 400)
         self.assertIn(b"Bad template.", bad.data)
-        self.assertEqual(down.status_code, 503)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(queued.status_code, 200)
+        submission_id = queued.get_json()["submission_id"]
+        self.assertEqual(cluster.outbox_size(), 1)
+
+        primary = self.client()
+        with mock.patch.object(cluster, "peer_post", side_effect=lambda base, path, **kw: primary.post(path, headers={**kw["headers"], **AUTH}, json=kw["json"])):
+            self.assertEqual(cluster.flush_outbox(), 0)
+            self.assertEqual(cluster.flush_outbox(), 0)
+
+        self.assertEqual(cluster.outbox_size(), 0)
+        self.assertEqual([s["submission_id"] for s in store.get_pending_submissions()], [submission_id])
 
     def test_primary_handles_forwarded_submissions(self):
         response = self.client().post("/internal/templates/submit", json={"template": {}}, headers=AUTH)
