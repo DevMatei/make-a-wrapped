@@ -93,11 +93,20 @@ def lookup_artist_tag(artist_mbid: str) -> Optional[str]:
 def search_artist_mbid(artist_name: str) -> Optional[str]:
     if not artist_name:
         return None
-    params = {"fmt": "json", "limit": "1", "query": f'artist:"{artist_name}"'}
+    name = artist_name.replace("\\", " ").replace('"', " ").strip()
+    # aliases too, so renamed artists (kanye west -> ye) still resolve
+    params = {"fmt": "json", "limit": "5", "query": f'artist:"{name}" OR alias:"{name}"'}
     data = fetch_musicbrainz("/artist/", params)
     artists = data.get("artists") or []
     if not artists:
         return None
+    wanted = name.casefold()
+    for artist in artists:
+        if (artist.get("name") or "").casefold() == wanted:
+            return artist.get("id")
+    for artist in artists:
+        if any((alias.get("name") or "").casefold() == wanted for alias in artist.get("aliases") or []):
+            return artist.get("id")
     return artists[0].get("id")
 
 

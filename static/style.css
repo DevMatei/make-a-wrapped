@@ -656,21 +656,6 @@ kbd {
   gap: 8px;
 }
 
-.heads-up {
-  margin: 0 0 18px;
-  padding: 10px 14px;
-  border-left: 3px solid var(--accent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-}
-
-.heads-up a {
-  color: inherit;
-}
-
 .hint {
   margin: 0;
   font-size: 0.8125rem;
@@ -1428,6 +1413,23 @@ details.panel > summary:hover {
 
 .prose .cta .hint {
   flex-basis: 100%;
+}
+
+.example-poster {
+  margin: 32px 0 8px;
+}
+
+.example-poster img {
+  display: block;
+  width: min(100%, 280px);
+  height: auto;
+  border-radius: 8px;
+}
+
+.example-poster figcaption {
+  margin-top: 10px;
+  font-size: 0.8125rem;
+  color: var(--muted);
 }
 
 .prose .qa p {

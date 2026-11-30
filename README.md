@@ -249,7 +249,7 @@ the primary owns template submissions, uploads and the review desk. what syncs:
 
 * **counters:** each box counts its own wraps and template uses and pulls the others about once a minute, so totals match and nothing is lost if a box is down
 * **artwork and navidrome badges:** a box that doesn't have one asks the others
-* **templates:** approved templates and their images get copied from the primary. submissions and reviews on other boxes get forwarded to it. while the primary is down, wrapped generation keeps working and submissions say to try again later
+* **templates:** approved templates and their images get copied from the primary. submissions and reviews on other boxes get forwarded to it. while the primary is down, submissions and image uploads get queued on the box that took them (`CLUSTER_STATE_DIR/outbox`) and sent over once the primary is back. reviews still need the primary
 
 boxes talk over `/internal/*` with the secret. nothing in there is useful to the public, so you can block that path at your proxy.
 

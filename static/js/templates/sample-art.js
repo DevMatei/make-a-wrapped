@@ -4,9 +4,6 @@ export function paintSampleArt(ctx, size, seedName) {
   const hue = (seedName || 'Make a Wrapped').split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360;
 
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(0, 0, size, size, 62);
-  ctx.clip();
   const gradient = ctx.createLinearGradient(0, 0, size, size);
   gradient.addColorStop(0, `hsl(${hue}, 85%, 66%)`);
   gradient.addColorStop(0.5, `hsl(${(hue + 20) % 360}, 78%, 56%)`);
@@ -18,9 +15,6 @@ export function paintSampleArt(ctx, size, seedName) {
   const cx = size / 2;
   const cy = size / 2;
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(0, 0, size, size, 62);
-  ctx.clip();
 
   ctx.fillStyle = 'rgba(30, 27, 46, 0.92)';
   ctx.beginPath();

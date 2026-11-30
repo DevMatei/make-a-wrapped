@@ -33,8 +33,8 @@
     "x": 268,
     "y": 244,
     "size": 544,
-    "borderRadius": 32,
-    "frame": true,
+    "borderRadius": 0,
+    "frame": false,
     "frameWidth": 10
   },
   "elements": [

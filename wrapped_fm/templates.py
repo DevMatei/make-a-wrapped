@@ -493,12 +493,31 @@ def _slug_taken(slug: str, official: bool = True, community: bool = True) -> boo
     return False
 
 
-def submit_template(raw: Any) -> Dict[str, Any]:
+_SUBMISSION_ID_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
+def new_submission_id() -> str:
+    return uuid.uuid4().hex[:16]
+
+
+def validate_submission(raw: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     if not isinstance(raw, dict):
         raise TemplateInvalidError("Submission must be a JSON object.")
     creator, _secret = _validate_creator(raw.get("creator"))
-    template = validate_template(raw.get("template"))
-    submission_id = uuid.uuid4().hex[:16]
+    return creator, validate_template(raw.get("template"))
+
+
+def submit_template(raw: Any, submission_id: Optional[str] = None) -> Dict[str, Any]:
+    creator, template = validate_submission(raw)
+    if submission_id is None:
+        submission_id = new_submission_id()
+    else:
+        # id picked by a replica that queued this while the primary was down
+        if not _SUBMISSION_ID_RE.match(submission_id):
+            raise TemplateInvalidError("Invalid submission id.")
+        existing = _read_json(os.path.join(TEMPLATE_SUBMISSION_DIR, f"{submission_id}.json"))
+        if existing:
+            return existing
     created_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     _persist_creator(creator)
     payload = {
@@ -699,6 +718,10 @@ def sync_from_primary() -> Dict[str, int]:
         file_response.raise_for_status()
         return file_response.content
 
+    # send queued writes first so their assets are in the manifest before we prune
+    waiting = cluster.flush_outbox()
+    if waiting:
+        return {"written": 0, "removed": 0}
     try:
         response = cluster.peer_get(CLUSTER_PRIMARY, "/internal/templates/manifest")
         response.raise_for_status()
