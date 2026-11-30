@@ -20,7 +20,7 @@ DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 50
 MAX_QUERY_LENGTH = 60
 PREVIEW_SIZES = {"sm": 360, "md": 540, "lg": 1080}
-PREVIEW_RENDER_VERSION = "1"
+PREVIEW_RENDER_VERSION = "2"
 
 _cache_lock = threading.Lock()
 _cache: Dict[str, Any] = {"expires": 0.0, "entries": None}
