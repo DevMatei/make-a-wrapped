@@ -111,7 +111,7 @@ class WrappedApiTests(ApiTestCase):
         self.patch(
             api.subprocess,
             "run",
-            return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"bwrap: namespace denied\n"),
+            return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"cannot identify image\n"),
         )
 
         with self.app.test_request_context("/api/v1/wrapped"), self.assertLogs(api.logger, level="WARNING") as logs:
@@ -119,7 +119,7 @@ class WrappedApiTests(ApiTestCase):
                 api._sanitize_uploaded_artwork(b"private image bytes")
 
         self.assertEqual(error.exception.code, 400)
-        self.assertIn("bwrap: namespace denied", logs.output[0])
+        self.assertIn("cannot identify image", logs.output[0])
         self.assertNotIn("private image bytes", logs.output[0])
 
     def test_provider_source_uses_listenbrainz_and_limit(self):

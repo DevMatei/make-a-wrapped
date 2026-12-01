@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
+import os
+import tempfile
 import threading
 import time
 from functools import wraps
@@ -24,6 +28,8 @@ TURNSTILE_HEADER = "X-Turnstile-Token"
 
 _token_cache: Dict[str, float] = {}
 _cache_lock = threading.Lock()
+# siteverify only accepts a token once, so workers share verified tokens through marker files
+_SHARED_DIR = os.path.join(tempfile.gettempdir(), "make-a-wrapped-turnstile")
 
 
 def _client_ip() -> str:
@@ -57,6 +63,29 @@ def _prune_cache(now: float) -> None:
     expired = [token for token, expiry in _token_cache.items() if expiry <= now]
     for token in expired:
         _token_cache.pop(token, None)
+    if expired:
+        _prune_shared()
+
+
+def _prune_shared() -> None:
+    cutoff = time.time() - TURNSTILE_CACHE_TTL
+    try:
+        with os.scandir(_SHARED_DIR) as entries:
+            for entry in entries:
+                try:
+                    if entry.stat().st_mtime < cutoff:
+                        os.unlink(entry.path)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def _shared_verified(marker: str) -> bool:
+    try:
+        return time.time() - os.stat(marker).st_mtime < TURNSTILE_CACHE_TTL
+    except OSError:
+        return False
 
 
 def _verify_with_cloudflare(token: str) -> bool:
@@ -96,10 +125,30 @@ def verify_turnstile_token(token: str) -> bool:
         if expiry and expiry > now:
             return True
         _prune_cache(now)
-    success = _verify_with_cloudflare(token)
+    marker = os.path.join(_SHARED_DIR, hashlib.sha256(token.encode()).hexdigest())
+    try:
+        os.makedirs(_SHARED_DIR, mode=0o700, exist_ok=True)
+        lock_fd = os.open(marker + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        lock_fd = None
+    try:
+        if lock_fd is not None:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            success = _shared_verified(marker) or _verify_with_cloudflare(token)
+            if success:
+                try:
+                    with open(marker, "w"):
+                        pass
+                except OSError:
+                    pass
+        else:
+            success = _verify_with_cloudflare(token)
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
     if success:
         with _cache_lock:
-            _token_cache[token] = now + TURNSTILE_CACHE_TTL
+            _token_cache[token] = time.monotonic() + TURNSTILE_CACHE_TTL
     return success
 
 
