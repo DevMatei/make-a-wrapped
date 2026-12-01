@@ -13,6 +13,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from flask import abort
 
+from . import track_lengths
 from .cache import TTLCache
 from .config import (
     AVERAGE_TRACK_LENGTH_MINUTES,
@@ -104,7 +105,13 @@ def _ensure_provider_ready(service: Optional[str]) -> None:
         abort(503, description="This service is not configured on this server.")
 
 
-def _call_lastfm(method: str, params: Optional[Dict[str, str]] = None, service: Optional[str] = None) -> Dict:
+def _call_lastfm(
+    method: str,
+    params: Optional[Dict[str, str]] = None,
+    service: Optional[str] = None,
+    *,
+    pace_budget: float = 10.0,
+) -> Dict:
     provider = _resolve_provider(service)
     _ensure_provider_ready(service)
     query = {
@@ -118,13 +125,13 @@ def _call_lastfm(method: str, params: Optional[Dict[str, str]] = None, service: 
     if user and _missing_users.get((provider.api, user)):
         abort(404, description="User not found")
     if not user:
-        return _call_lastfm_uncached(provider, query, user)
+        return _call_lastfm_uncached(provider, query, user, pace_budget)
     cache_key = (provider.api, tuple(sorted((k, str(v)) for k, v in query.items() if k != "api_key")))
-    return lastfm_cache.get_or_compute(cache_key, lambda: _call_lastfm_uncached(provider, query, user))
+    return lastfm_cache.get_or_compute(cache_key, lambda: _call_lastfm_uncached(provider, query, user, pace_budget))
 
 
-def _call_lastfm_uncached(provider: _Provider, query: Dict[str, str], user: str) -> Dict:
-    response = request_with_handling(provider.session, provider.api, params=query)
+def _call_lastfm_uncached(provider: _Provider, query: Dict[str, str], user: str, pace_budget: float) -> Dict:
+    response = request_with_handling(provider.session, provider.api, params=query, pace_budget=pace_budget)
     try:
         data = response.json()
     except ValueError:
@@ -255,7 +262,19 @@ def _normalise_duration(value: Optional[str]) -> int:
 
 @lru_cache(maxsize=2048)
 def _fetch_track_duration(artist_name: str, track_name: str, service: str = "lastfm") -> int:
+    key = track_lengths.track_key(artist_name, track_name)
+    stored = track_lengths.get(key)
+    if stored:
+        return stored
+    resolved = _lookup_track_duration(artist_name, track_name, service)
+    if resolved != _default_duration_ms():
+        track_lengths.put(key, resolved)
+    return resolved
+
+
+def _lookup_track_duration(artist_name: str, track_name: str, service: str) -> int:
     try:
+        # lengths are nice to have, so give up quickly when last.fm is backed up and try deezer
         payload = _call_lastfm(
             "track.getInfo",
             {
@@ -263,6 +282,7 @@ def _fetch_track_duration(artist_name: str, track_name: str, service: str = "las
                 "track": track_name,
             },
             service=service,
+            pace_budget=1.5,
         )
     except Exception:
         payload = None
@@ -458,7 +478,7 @@ def _fetch_recent_page(username: str, start_ts: int, end_ts: int, page: int, ser
     """Fetch one page of recenttracks within [start_ts, end_ts]. Returns (tracks, @attr)."""
     provider = _resolve_provider(service)
     try:
-        _pace(provider.aggregate_session)
+        _pace(provider.aggregate_session, 8.0)
         response = provider.aggregate_session.get(
             provider.api,
             params={
