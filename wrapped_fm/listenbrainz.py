@@ -6,7 +6,7 @@ import logging
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 from flask import abort
@@ -254,32 +254,49 @@ def calculate_average_track_minutes(username: str, service: str = "listenbrainz"
 _ACTIVITY_RANGES = ("this_year", "year", "all_time")
 
 
-def _fetch_activity_items(username: str, service: str = "listenbrainz") -> List[Dict]:
+def _fetch_activity_items(username: str, service: str = "listenbrainz") -> Tuple[List[Dict], int]:
     """Fetch listening-activity items from multiple LB ranges and merge them."""
 
-    def _fetch(lb_range: str) -> List[Dict]:
+    def _fetch(lb_range: str) -> Dict:
         try:
-            payload = fetch_listenbrainz(
+            return fetch_listenbrainz(
                 f"/stats/user/{username}/listening-activity",
                 {"range": lb_range},
                 service=service,
-            )
+            ) or {}
         except Exception:
-            return []
-        return payload.get("listening_activity", [])
+            return {}
 
     with ThreadPoolExecutor(max_workers=len(_ACTIVITY_RANGES)) as pool:
-        results = list(pool.map(_fetch, _ACTIVITY_RANGES))
+        payloads = list(pool.map(_fetch, _ACTIVITY_RANGES))
 
     all_items: List[Dict] = []
     seen_ts: set = set()
-    for items in results:
-        for item in items:
+    for payload in payloads:
+        for item in payload.get("listening_activity") or []:
             ts = item.get("from_ts")
             if ts is not None and ts not in seen_ts:
                 seen_ts.add(ts)
                 all_items.append(item)
-    return all_items
+    # this_year's monthly buckets win the dedupe for the current year, so its to_ts is how far the stats reach
+    return all_items, _covered_until(payloads[0]) or max(map(_covered_until, payloads), default=0)
+
+
+def _covered_until(payload: Dict) -> int:
+    to_ts = payload.get("to_ts") if isinstance(payload, dict) else None
+    return to_ts if isinstance(to_ts, int) else 0
+
+
+def _count_listens_after_stats(
+    username: str, resolved: DateRange, covered_until: int, service: str
+) -> int:
+    # lb only recomputes stats every so often, so listens after its last run are missing from them
+    gap_start = max(resolved.start_ts, covered_until)
+    gap_end = min(resolved.end_ts, int(time.time()) + 1)
+    if gap_start >= gap_end:
+        return 0
+    gap = replace(resolved, start_ts=gap_start, end_ts=gap_end)
+    return _aggregate_listens_in_range(username, gap, service).total_listen_count
 
 
 def _count_listens_from_activity(items: List[Dict], start_ts: int, end_ts: int) -> int:
@@ -307,9 +324,10 @@ def estimate_total_listen_minutes(
     avg_pool.shutdown(wait=False)
 
     if not resolved.lb_range:
-        activity_items = _fetch_activity_items(username, service)
+        activity_items, covered_until = _fetch_activity_items(username, service)
         if activity_items:
             total_listens = _count_listens_from_activity(activity_items, resolved.start_ts, resolved.end_ts)
+            total_listens += _count_listens_after_stats(username, resolved, covered_until, service)
         else:
             aggregated = _aggregate_listens_in_range(username, resolved, service)
             total_listens = aggregated.total_listen_count
@@ -319,14 +337,15 @@ def estimate_total_listen_minutes(
                 f"/stats/user/{username}/listening-activity",
                 {"range": resolved.lb_range},
                 service=service,
-            )
+            ) or {}
         except Exception as exc:
             logger.warning("LB listening-activity failed for %s: %s", username, exc)
-            return "0"
+            activity = {}
 
         # lb also returns the previous period for comparison, so only count buckets inside the range
-        activity_items = activity.get("listening_activity", [])
+        activity_items = activity.get("listening_activity") or []
         total_listens = _count_listens_from_activity(activity_items, resolved.start_ts, resolved.end_ts)
+        total_listens += _count_listens_after_stats(username, resolved, _covered_until(activity), service)
 
     if total_listens <= 0:
         return "0"
