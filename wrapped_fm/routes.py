@@ -33,6 +33,7 @@ from .badge_store import (
     store_replicated_snapshot,
     store_snapshot,
 )
+from .cache import TTLCache
 from .config import (
     BADGE_SNAPSHOT_TTL_SECONDS,
     CLUSTER_PRIMARY,
@@ -579,7 +580,7 @@ def client_config_module() -> Response:
 def period_options_api() -> Response:
     payload = describe_for_client()
     response = jsonify(payload)
-    response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = "public, max-age=300"
     return response
 
 
@@ -633,9 +634,15 @@ def get_navidrome_badge(badge_id: str) -> Response:
     return response
 
 
+_wrapped_count_cache = TTLCache(ttl=5, max_size=1)
+
+
 @bp.route("/metrics/wrapped", methods=["GET"])
 def get_wrapped_metric() -> Response:
-    return jsonify({"count": read_wrapped_count(), "since": WRAPPED_COUNT_SINCE})
+    count = _wrapped_count_cache.get_or_compute("count", read_wrapped_count)
+    response = jsonify({"count": count, "since": WRAPPED_COUNT_SINCE})
+    response.headers["Cache-Control"] = "public, max-age=5"
+    return response
 
 
 @bp.route("/metrics/wrapped", methods=["POST"])

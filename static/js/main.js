@@ -957,7 +957,16 @@ window.addEventListener('load', () => {
     paint();
   }
   refreshWrappedCount();
-  window.setInterval(refreshWrappedCount, COUNTER_REFRESH_INTERVAL);
+  window.setInterval(() => {
+    if (!document.hidden) {
+      refreshWrappedCount();
+    }
+  }, COUNTER_REFRESH_INTERVAL);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - lastCounterRefresh >= COUNTER_REFRESH_INTERVAL) {
+      refreshWrappedCount();
+    }
+  });
   if (state.customArtworkActive) {
     applyCustomArtwork();
   }
@@ -1755,10 +1764,13 @@ function updateWrappedCounter(count, since) {
   }
 }
 
+let lastCounterRefresh = 0;
+
 async function refreshWrappedCount() {
   if (!wrappedCountEl) {
     return;
   }
+  lastCounterRefresh = Date.now();
   try {
     const response = await fetch('/metrics/wrapped', { cache: 'no-store' });
     if (!response.ok) {

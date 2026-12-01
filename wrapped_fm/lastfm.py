@@ -83,6 +83,9 @@ RECENTTRACKS_CONCURRENCY = 5
 RECENTTRACKS_TIMEOUT = 3
 
 recenttracks_cache = TTLCache(ttl=300, max_size=256)
+# the stats endpoints for one page load ask for the same top lists, so share them briefly
+lastfm_cache = TTLCache(ttl=120, max_size=2048)
+_missing_users = TTLCache(ttl=300, max_size=5000)
 
 
 @dataclass
@@ -111,6 +114,16 @@ def _call_lastfm(method: str, params: Optional[Dict[str, str]] = None, service: 
     }
     if params:
         query.update({k: v for k, v in params.items() if v is not None})
+    user = str(query.get("user") or "").lower() if method.startswith("user.") else ""
+    if user and _missing_users.get((provider.api, user)):
+        abort(404, description="User not found")
+    if not user:
+        return _call_lastfm_uncached(provider, query, user)
+    cache_key = (provider.api, tuple(sorted((k, str(v)) for k, v in query.items() if k != "api_key")))
+    return lastfm_cache.get_or_compute(cache_key, lambda: _call_lastfm_uncached(provider, query, user))
+
+
+def _call_lastfm_uncached(provider: _Provider, query: Dict[str, str], user: str) -> Dict:
     response = request_with_handling(provider.session, provider.api, params=query)
     try:
         data = response.json()
@@ -119,7 +132,11 @@ def _call_lastfm(method: str, params: Optional[Dict[str, str]] = None, service: 
     error_code = data.get("error")
     if error_code:
         message = data.get("message", "Music service request failed")
-        if error_code in {6, 7, 29}:
+        if error_code == 29:
+            abort(503, description="The music service is busy right now. Try again in a minute.")
+        if error_code in {6, 7}:
+            if user and error_code == 6:
+                _missing_users.set((provider.api, user), True)
             abort(404, description=message)
         abort(502, description=message)
     return data
