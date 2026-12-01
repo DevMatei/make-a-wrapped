@@ -415,12 +415,14 @@ def _limit_image_worker() -> None:
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
-def _sanitize_uploaded_artwork(image_data: bytes) -> bytes:
-    sandbox = shutil.which("bwrap")
-    if not sandbox:
-        abort(503, description="The artwork sandbox is unavailable.")
-    project_root = Path(__file__).resolve().parent.parent
-    worker_path = project_root / "wrapped_fm" / "image_sanitizer.py"
+_bwrap_blocked = False
+
+
+def _in_container() -> bool:
+    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
+
+
+def _bwrap_command(sandbox: str, worker_path: Path) -> list:
     command = [
         sandbox,
         "--unshare-all",
@@ -443,6 +445,10 @@ def _sanitize_uploaded_artwork(image_data: bytes) -> bytes:
     if Path(sys.prefix) != Path(sys.base_prefix):
         command.extend(["--ro-bind", sys.prefix, sys.prefix])
     command.extend([sys.executable, "/app/image_sanitizer.py"])
+    return command
+
+
+def _run_sanitizer(command: list, image_data: bytes, **kwargs) -> subprocess.CompletedProcess:
     lock_path = Path("/tmp/make-a-wrapped-image-sanitizer.lock")
     lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -456,7 +462,7 @@ def _sanitize_uploaded_artwork(image_data: bytes) -> bytes:
                     abort(503, description="The artwork sanitizer is busy. Retry shortly.")
                 time.sleep(0.05)
         try:
-            result = subprocess.run(
+            return subprocess.run(
                 command,
                 input=image_data,
                 stdout=subprocess.PIPE,
@@ -464,6 +470,7 @@ def _sanitize_uploaded_artwork(image_data: bytes) -> bytes:
                 timeout=10,
                 check=False,
                 preexec_fn=_limit_image_worker,
+                **kwargs,
             )
         except subprocess.TimeoutExpired:
             abort(422, description="Artwork could not be decoded within the image processing limit.")
@@ -474,13 +481,38 @@ def _sanitize_uploaded_artwork(image_data: bytes) -> bytes:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
     finally:
         os.close(lock_fd)
+
+
+def _bounded_detail(stderr: bytes) -> str:
+    raw_detail = stderr.decode("utf-8", errors="replace")
+    printable_detail = "".join(char if char.isprintable() else " " for char in raw_detail)
+    return " ".join(printable_detail.split())[:500]
+
+
+def _sanitize_uploaded_artwork(image_data: bytes) -> bytes:
+    global _bwrap_blocked
+    sandbox = shutil.which("bwrap")
+    if not sandbox:
+        abort(503, description="The artwork sandbox is unavailable.")
+    worker_path = Path(__file__).resolve().parent / "image_sanitizer.py"
+    direct = (
+        [sys.executable, "-I", str(worker_path)],
+        {"env": {"HOME": "/tmp", "PATH": "/usr/local/bin:/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"}, "cwd": "/tmp"},
+    )
+    if _bwrap_blocked:
+        result = _run_sanitizer(direct[0], image_data, **direct[1])
+    else:
+        result = _run_sanitizer(_bwrap_command(sandbox, worker_path), image_data)
+        # bwrap prefixes its own setup errors, usually missing user namespaces under docker
+        if result.returncode and result.stderr.startswith(b"bwrap:"):
+            logger.warning("Artwork sandbox could not start: %s", _bounded_detail(result.stderr))
+            if not _in_container():
+                abort(503, description="The artwork sandbox can't start on this host.")
+            # the container is already the isolation boundary, keep the rlimits and a clean env
+            _bwrap_blocked = True
+            result = _run_sanitizer(direct[0], image_data, **direct[1])
     if result.returncode or not result.stdout or len(result.stdout) > MAX_SANITIZED_ARTWORK_BYTES:
-        raw_detail = result.stderr.decode("utf-8", errors="replace")
-        printable_detail = "".join(
-            char if char.isprintable() else " "
-            for char in raw_detail
-        )
-        detail = " ".join(printable_detail.split())[:500]
+        detail = _bounded_detail(result.stderr)
         if result.returncode:
             logger.warning(
                 "Artwork sanitizer exited with status %s: %s",

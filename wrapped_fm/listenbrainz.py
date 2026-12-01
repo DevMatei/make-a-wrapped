@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +51,9 @@ def _backend(service: Optional[str]) -> _Backend:
 
 
 listenbrainz_cache = TTLCache(ttl=LISTENBRAINZ_CACHE_TTL, max_size=LISTENBRAINZ_CACHE_SIZE)
+# typos make every stats range ask upstream again, so remember missing users for a bit
+_missing_users = TTLCache(ttl=300, max_size=5000)
+_USER_IN_PATH = re.compile(r"/user/([^/]+)/")
 aggregation_cache = TTLCache(ttl=300, max_size=256)
 
 LISTEN_AGGREGATION_PAGE_SIZE = 1000  # API max
@@ -77,21 +81,31 @@ def fetch_listenbrainz(
     service: str = "listenbrainz",
 ) -> Dict:
     backend = _backend(service)
+    user = _USER_IN_PATH.search(path)
+    missing_key = (backend.api, user.group(1).lower()) if user else None
+    if missing_key and _missing_users.get(missing_key):
+        abort(404, description=f"{backend.label} user not found")
     param_items: Tuple[Tuple[str, str], ...] = tuple(sorted((params or {}).items()))
     cache_key = (backend.api, path, param_items)
     return listenbrainz_cache.get_or_compute(
-        cache_key, lambda: _fetch_listenbrainz_uncached(backend, path, params, timeout)
+        cache_key, lambda: _fetch_listenbrainz_uncached(backend, path, params, timeout, missing_key)
     )
 
 
 def _fetch_listenbrainz_uncached(
-    backend: _Backend, path: str, params: Optional[Dict[str, str]], timeout: Optional[float]
+    backend: _Backend,
+    path: str,
+    params: Optional[Dict[str, str]],
+    timeout: Optional[float],
+    missing_key: Optional[Tuple[str, str]] = None,
 ) -> Dict:
     label = backend.label
     url = f"{backend.api}{path}"
     response = request_with_handling(backend.session, url, params=params, timeout=timeout or 5)
 
     if response.status_code == 404:
+        if missing_key and b"cannot find user" in response.content.lower():
+            _missing_users.set(missing_key, True)
         abort(404, description=f"{label} user not found")
     if response.status_code >= 500:
         abort(503, description=f"{label} service unavailable")

@@ -80,6 +80,8 @@ LIBREFM_USER_AGENT = os.getenv(
 # libre.fm throttles hard per IP (burst of a few requests then a cooldown), so we
 # pace upstream calls and keep the per-wrapped fan-out tiny. tune if self-hosting.
 LIBREFM_MIN_INTERVAL = float(os.getenv("LIBREFM_MIN_INTERVAL", "2.0"))
+# last.fm asks for about 5 requests a second per ip, shared by every worker on this box
+LASTFM_MIN_INTERVAL = float(os.getenv("LASTFM_MIN_INTERVAL", "0.2"))
 LIBREFM_DURATION_LOOKUP_LIMIT = int(os.getenv("LIBREFM_DURATION_LOOKUP_LIMIT", "3"))
 DEFAULT_RATE_LIMIT = os.getenv("APP_RATE_LIMIT", "90 per minute")
 STATS_RATE_LIMIT = os.getenv("APP_STATS_RATE_LIMIT", "45 per minute")
@@ -91,6 +93,8 @@ RATE_LIMIT_SALT = os.getenv("APP_RATE_LIMIT_SALT", "")
 TRUST_PROXY_HEADERS = _env_bool("APP_TRUST_PROXY_HEADERS", "false")
 WRAPPED_COUNT_FILE = Path(os.getenv("WRAPPED_COUNT_FILE", "data/wrapped-count.txt"))
 COUNTER_DB = Path(os.getenv("COUNTER_DB", "data/counters.db"))
+TRACK_LENGTH_DB = Path(os.getenv("TRACK_LENGTH_DB", "data/track_lengths.db"))
+TRACK_LENGTH_MAX_ROWS = int(os.getenv("TRACK_LENGTH_MAX_ROWS", "200000"))
 # running more than one server: every node gets its own NODE_ID, the other
 # nodes' base urls in CLUSTER_PEERS and the same CLUSTER_SECRET. replicas also
 # set CLUSTER_PRIMARY to the node that owns template submissions and review.

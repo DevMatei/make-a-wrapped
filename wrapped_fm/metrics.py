@@ -72,6 +72,7 @@ def _initialise(conn: sqlite3.Connection) -> None:
         " node TEXT NOT NULL, metric TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL,"
         " PRIMARY KEY (node, metric, day))"
     )
+    conn.execute("CREATE INDEX IF NOT EXISTS counts_metric ON counts (metric)")
     conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     conn.execute("BEGIN IMMEDIATE")
     try:

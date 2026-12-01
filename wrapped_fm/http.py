@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
+import os
+import struct
+import tempfile
 import threading
 import time
 from typing import Dict, Optional
@@ -17,6 +21,7 @@ from .config import (
     HTTP_POOL_MAXSIZE,
     HTTP_TIMEOUT,
     LASTFM_API,
+    LASTFM_MIN_INTERVAL,
     LASTFM_USER_AGENT,
     LIBREFM_MIN_INTERVAL,
     LIBREFM_USER_AGENT,
@@ -46,9 +51,43 @@ class _RatePacer:
             time.sleep(delay)
 
 
-def _pace(session: requests.Session) -> None:
+class _SharedRatePacer:
+    """Like _RatePacer but the slots are shared by every worker through a lock file.
+    Callers that would wait longer than their budget are turned away instead of queuing."""
+
+    def __init__(self, name: str, min_interval: float) -> None:
+        self.min_interval = min_interval
+        self._path = os.path.join(tempfile.gettempdir(), f"make-a-wrapped-pace-{name}")
+        self._fallback = _RatePacer(min_interval)
+
+    def wait(self, budget: Optional[float] = None) -> None:
+        if self.min_interval <= 0:
+            return
+        try:
+            fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            self._fallback.wait()
+            return
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            raw = os.pread(fd, 8, 0)
+            slot = struct.unpack("d", raw)[0] if len(raw) == 8 else 0.0
+            now = time.time()
+            delay = max(0.0, slot - now)
+            if budget is not None and delay > budget:
+                abort(503, description="The music service is busy right now. Try again in a minute.")
+            os.pwrite(fd, struct.pack("d", max(now, slot) + self.min_interval), 0)
+        finally:
+            os.close(fd)
+        if delay:
+            time.sleep(delay)
+
+
+def _pace(session: requests.Session, budget: Optional[float] = None) -> None:
     pacer = getattr(session, "_upstream_pacer", None)
-    if pacer is not None:
+    if isinstance(pacer, _SharedRatePacer):
+        pacer.wait(budget)
+    elif pacer is not None:
         pacer.wait()
 
 
@@ -133,6 +172,8 @@ lastfm_session = requests.Session()
 lastfm_session.headers.update(
     {"User-Agent": LASTFM_USER_AGENT, "Accept": "application/json"}
 )
+_lastfm_pacer = _SharedRatePacer("lastfm", LASTFM_MIN_INTERVAL)
+lastfm_session._upstream_pacer = _lastfm_pacer
 _configure_session(lastfm_session)
 
 listenbrainz_aggregate_session = requests.Session()
@@ -145,6 +186,7 @@ lastfm_aggregate_session = requests.Session()
 lastfm_aggregate_session.headers.update(
     {"User-Agent": LASTFM_USER_AGENT, "Accept": "application/json"}
 )
+lastfm_aggregate_session._upstream_pacer = _lastfm_pacer
 _configure_no_retry_session(lastfm_aggregate_session)
 
 librefm_session = requests.Session()
@@ -188,9 +230,10 @@ def request_with_handling(
     params: Optional[Dict[str, str]] = None,
     timeout: Optional[float] = None,
     allow_redirects: bool = True,
+    pace_budget: Optional[float] = None,
 ) -> RequestsResponse:
     """Perform a GET request with shared retry and error handling."""
-    _pace(session)
+    _pace(session, pace_budget)
     last_exc: Optional[Exception] = None
     attempts = 0
     while True:
@@ -207,16 +250,16 @@ def request_with_handling(
                 abort(502, description=f"Upstream request failed: {last_exc}")
             attempts += 1
             time.sleep(0.4 * attempts)
-            _pace(session)
+            _pace(session, pace_budget)
             continue
         if response.status_code == 429 and attempts < 5:
             attempts += 1
             time.sleep(_retry_after_seconds(response))
-            _pace(session)
+            _pace(session, pace_budget)
             continue
         if response.status_code in (500, 502, 503, 504) and attempts < 4:
             attempts += 1
             time.sleep(0.5 * attempts)
-            _pace(session)
+            _pace(session, pace_budget)
             continue
         return response

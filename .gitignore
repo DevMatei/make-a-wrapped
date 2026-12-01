@@ -19,3 +19,4 @@ data/counters.db*
 data/cluster/
 data/tmp-artwork/
 data/template-previews/
+data/track_lengths.db*

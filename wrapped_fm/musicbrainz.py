@@ -6,6 +6,7 @@ import time
 from functools import lru_cache
 from typing import Dict, List, Optional
 
+from . import track_lengths
 from .config import (
     IGNORED_TAGS,
     MUSICBRAINZ_API,
@@ -173,10 +174,21 @@ def lookup_wikidata_image(qid: str) -> Optional[str]:
     return None
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=2048)
 def lookup_recording_length(recording_mbid: str) -> Optional[int]:
     if not recording_mbid:
         return None
+    key = f"mb:{recording_mbid}"
+    stored = track_lengths.get(key)
+    if stored:
+        return stored
+    length = _fetch_recording_length(recording_mbid)
+    if length:
+        track_lengths.put(key, length)
+    return length
+
+
+def _fetch_recording_length(recording_mbid: str) -> Optional[int]:
     from .http import musicbrainz_aggregate_session, request_with_handling
     url = f"{MUSICBRAINZ_API}/recording/{recording_mbid}"
     try:
