@@ -74,6 +74,7 @@ from .listenbrainz import (
     get_top_releases_payload,
     get_top_tracks_payload,
     estimate_total_listen_minutes,
+    user_missing,
 )
 from .lastfm import (
     estimate_lastfm_listen_minutes,
@@ -155,6 +156,8 @@ def _safe_lb_artists(username: str, number: int, range_obj, service: str = "list
     try:
         return get_top_artists_payload(username, number, range_obj=range_obj, service=service), False
     except Exception as exc:
+        if user_missing(username, service):
+            raise
         logger.warning("LB artists failed for %s: %s", username, exc)
         return [], True
 
@@ -163,6 +166,8 @@ def _safe_lb_tracks(username: str, number: int, range_obj, service: str = "liste
     try:
         return get_top_tracks_payload(username, number, range_obj=range_obj, service=service), False
     except Exception as exc:
+        if user_missing(username, service):
+            raise
         logger.warning("LB tracks failed for %s: %s", username, exc)
         return [], True
 
@@ -171,6 +176,8 @@ def _safe_lb_releases(username: str, number: int, range_obj, service: str = "lis
     try:
         return get_top_releases_payload(username, number, range_obj=range_obj, service=service), False
     except Exception as exc:
+        if user_missing(username, service):
+            raise
         logger.warning("LB releases failed for %s: %s", username, exc)
         return [], True
 
@@ -179,6 +186,8 @@ def _safe_lb_minutes(username: str, range_obj, service: str = "listenbrainz"):
     try:
         return estimate_total_listen_minutes(username, range_obj=range_obj, service=service), False
     except Exception as exc:
+        if user_missing(username, service):
+            raise
         logger.warning("LB minutes failed for %s: %s", username, exc)
         return "0", True
 
@@ -187,6 +196,8 @@ def _safe_lb_genre(username: str, range_obj, service: str = "listenbrainz"):
     try:
         return get_top_genre(username, range_obj=range_obj, service=service), False
     except Exception as exc:
+        if user_missing(username, service):
+            raise
         logger.warning("LB genre failed for %s: %s", username, exc)
         return "No genre", True
 

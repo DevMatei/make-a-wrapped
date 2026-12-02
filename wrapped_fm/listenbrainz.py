@@ -73,6 +73,10 @@ class _AggregatedListens:
     failed: bool = False
 
 
+def user_missing(username: str, service: str) -> bool:
+    return bool(_missing_users.get((_backend(service).api, username.lower())))
+
+
 def fetch_listenbrainz(
     path: str,
     params: Optional[Dict[str, str]] = None,
@@ -190,6 +194,9 @@ def _fetch_stat_payload(
         try:
             payload = fetch_listenbrainz(f"/stats/user/{username}/{endpoint}", params, service=service)
         except Exception as exc:
+            if user_missing(username, service):
+                # let the 404 through so the site says "check the username / service"
+                raise
             logger.warning("LB stats fetch failed for %s/%s: %s", username, stat_range, exc)
             return {}
         last_payload = payload
@@ -353,6 +360,8 @@ def estimate_total_listen_minutes(
                 service=service,
             ) or {}
         except Exception as exc:
+            if user_missing(username, service):
+                raise
             logger.warning("LB listening-activity failed for %s: %s", username, exc)
             activity = {}
 
