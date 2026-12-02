@@ -246,6 +246,9 @@ def _validate_element(raw, index: int) -> Dict[str, Any]:
         if kind == "list":
             element["lineHeight"] = _validate_number(raw.get("lineHeight", 72), 72, 8, 300)
             element["prefix"] = bool(raw.get("prefix", True))
+            separator = raw.get("prefixSeparator")
+            if isinstance(separator, str) and len(separator) <= 4:
+                element["prefixSeparator"] = separator
     element["font"] = _safe_font(raw.get("font"))
     return element
 

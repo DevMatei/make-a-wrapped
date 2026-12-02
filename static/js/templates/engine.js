@@ -398,7 +398,7 @@ function drawElement(ctx, template, element, data) {
       const value = typeof item === 'string' ? item : '';
       let label = value;
       if (prefix) {
-        const prefixText = `${index + 1}. `;
+        const prefixText = `${index + 1}${typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. '}`;
         const prefixWidth = ctx.measureText(prefixText).width;
         const availableWidth = Math.max(0, maxWidth - prefixWidth);
         label = `${prefixText}${ellipsize(ctx, value, availableWidth)}`;

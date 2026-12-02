@@ -2,6 +2,7 @@ export const FONT_FAMILIES = [
   { value: 'Nunito', label: 'Nunito (rounded)' },
   { value: 'Poppins', label: 'Poppins' },
   { value: 'Inter', label: 'Inter' },
+  { value: 'Figtree', label: 'Figtree' },
   { value: 'Space Grotesk', label: 'Space Grotesk' },
   { value: 'Playfair Display', label: 'Playfair Display' },
   { value: 'Bebas Neue', label: 'Bebas Neue' },
