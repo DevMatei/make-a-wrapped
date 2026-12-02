@@ -386,6 +386,9 @@ function drawElement(ctx, template, element, data) {
   ctx.fillStyle = color;
   ctx.textBaseline = baseline;
   ctx.textAlign = align;
+  if (Number.isFinite(element.letterSpacing) && 'letterSpacing' in ctx) {
+    ctx.letterSpacing = `${element.letterSpacing}px`;
+  }
 
   if (element.kind === 'text') {
     ctx.fillText(typeof element.text === 'string' ? element.text : '', x, y);
@@ -398,7 +401,7 @@ function drawElement(ctx, template, element, data) {
       const value = typeof item === 'string' ? item : '';
       let label = value;
       if (prefix) {
-        const prefixText = `${index + 1}. `;
+        const prefixText = `${index + 1}${typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. '}`;
         const prefixWidth = ctx.measureText(prefixText).width;
         const availableWidth = Math.max(0, maxWidth - prefixWidth);
         label = `${prefixText}${ellipsize(ctx, value, availableWidth)}`;

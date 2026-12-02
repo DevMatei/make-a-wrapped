@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "slug": "holo-2026",
+  "name": "Hologram (2026)",
+  "creator": {
+    "id": "official",
+    "name": "Make a Wrapped",
+    "website": "https://wrapped.devmatei.com"
+  },
+  "meta": {
+    "category": "dark",
+    "tags": [
+      "dark",
+      "holographic",
+      "2026"
+    ],
+    "featured": true
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920
+  },
+  "palette": {
+    "label": "#f79e98",
+    "value": "#f79e98"
+  },
+  "background": {
+    "type": "image",
+    "src": "/img/holo_2026.jpg"
+  },
+  "artwork": {
+    "enabled": true,
+    "contain": false,
+    "x": 162,
+    "y": 106,
+    "size": 756,
+    "borderRadius": 0,
+    "frame": false,
+    "frameWidth": 0
+  },
+  "elements": [
+    {
+      "id": "artists-heading",
+      "kind": "text",
+      "text": "Top Artists",
+      "x": 81,
+      "y": 1048,
+      "font": {
+        "family": "Geist",
+        "weight": 400,
+        "size": 32
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "tracks-heading",
+      "kind": "text",
+      "text": "Top Songs",
+      "x": 565,
+      "y": 1048,
+      "font": {
+        "family": "Geist",
+        "weight": 400,
+        "size": 32
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "artists-list",
+      "kind": "list",
+      "slot": "artists",
+      "x": 81,
+      "y": 1111,
+      "font": {
+        "family": "Geist",
+        "weight": 700,
+        "size": 40
+      },
+      "color": "value",
+      "lineHeight": 56,
+      "maxWidth": 465,
+      "minFontSize": 30,
+      "ellipsize": true,
+      "prefix": true,
+      "prefixSeparator": "  ",
+      "baseline": "top",
+      "align": "left",
+      "letterSpacing": -0.7
+    },
+    {
+      "id": "tracks-list",
+      "kind": "list",
+      "slot": "tracks",
+      "x": 565,
+      "y": 1111,
+      "font": {
+        "family": "Geist",
+        "weight": 700,
+        "size": 40
+      },
+      "color": "value",
+      "lineHeight": 56,
+      "maxWidth": 362,
+      "minFontSize": 30,
+      "ellipsize": true,
+      "prefix": true,
+      "prefixSeparator": "  ",
+      "baseline": "top",
+      "align": "left",
+      "letterSpacing": -0.7
+    },
+    {
+      "id": "minutes-label",
+      "kind": "text",
+      "text": "Minutes Listened",
+      "x": 81,
+      "y": 1469,
+      "font": {
+        "family": "Geist",
+        "weight": 400,
+        "size": 32
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "genre-label",
+      "kind": "text",
+      "text": "Top Genre",
+      "x": 565,
+      "y": 1469,
+      "font": {
+        "family": "Geist",
+        "weight": 400,
+        "size": 32
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "minutes-value",
+      "kind": "slot",
+      "slot": "minutes",
+      "x": 81,
+      "y": 1532,
+      "font": {
+        "family": "Geist",
+        "weight": 800,
+        "size": 64
+      },
+      "color": "value",
+      "maxWidth": 420,
+      "minFontSize": 40,
+      "ellipsize": true,
+      "prefix": false,
+      "baseline": "top",
+      "align": "left",
+      "letterSpacing": -3
+    },
+    {
+      "id": "genre-value",
+      "kind": "slot",
+      "slot": "genre",
+      "x": 565,
+      "y": 1532,
+      "font": {
+        "family": "Geist",
+        "weight": 800,
+        "size": 64
+      },
+      "color": "value",
+      "maxWidth": 420,
+      "minFontSize": 40,
+      "ellipsize": true,
+      "prefix": false,
+      "baseline": "top",
+      "align": "left",
+      "wrap": true,
+      "lineHeight": 79,
+      "letterSpacing": -3
+    }
+  ]
+}
