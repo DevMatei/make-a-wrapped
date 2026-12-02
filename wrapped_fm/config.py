@@ -142,6 +142,8 @@ NAVIDROME_TRUSTED_PROXIES = [
 NAVIDROME_PROXY_RATE_LIMIT = os.getenv("NAVIDROME_PROXY_RATE_LIMIT", "1200 per minute")
 NAVIDROME_HEADER_AUTH = NAVIDROME_AUTH_MODE == "header" and bool(NAVIDROME_URL)
 
+# optional user token from listenbrainz.org/settings, gets higher api rate limits
+LISTENBRAINZ_TOKEN = os.getenv("LISTENBRAINZ_TOKEN", "").strip()
 LISTENBRAINZ_USER_AGENT = os.getenv(
     "LISTENBRAINZ_USER_AGENT",
     "make-a-wrapped/1.0 (+https://github.com/devmatei/make-a-wrapped)",

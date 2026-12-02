@@ -26,6 +26,7 @@ from .config import (
     LIBREFM_MIN_INTERVAL,
     LIBREFM_USER_AGENT,
     LISTENBRAINZ_API,
+    LISTENBRAINZ_TOKEN,
     LISTENBRAINZ_USER_AGENT,
     MUSICBRAINZ_API,
     MUSICBRAINZ_USER_AGENT,
@@ -180,6 +181,8 @@ listenbrainz_aggregate_session = requests.Session()
 listenbrainz_aggregate_session.headers.update(
     {"User-Agent": LISTENBRAINZ_USER_AGENT, "Accept": "application/json"}
 )
+if LISTENBRAINZ_TOKEN:
+    listenbrainz_aggregate_session.headers["Authorization"] = f"Token {LISTENBRAINZ_TOKEN}"
 _configure_no_retry_session(listenbrainz_aggregate_session)
 
 lastfm_aggregate_session = requests.Session()
