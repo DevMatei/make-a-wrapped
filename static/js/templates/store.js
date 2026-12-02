@@ -1,7 +1,8 @@
 import { normaliseTemplate } from './engine.js';
 import { readLocal, writeLocal, removeLocal } from '../storage.js';
 
-const SELECTED_KEY = 'wrappedTemplateSlug';
+const SELECTED_KEY = 'wrappedTemplateSlug2026';
+const DEFAULT_SLUG = 'holo-2026';
 
 let templateListCache = null;
 let templateCache = Object.create(null);
@@ -38,7 +39,7 @@ export async function fetchTemplate(slug) {
 }
 
 export function getSelectedSlug() {
-  return readLocal(SELECTED_KEY) || 'black';
+  return readLocal(SELECTED_KEY) || DEFAULT_SLUG;
 }
 
 export function setSelectedSlug(slug) {
@@ -69,8 +70,8 @@ export async function loadSelectedTemplate() {
     return { template, slug: template.slug, fromLocation: Boolean(explicit) };
   } catch (error) {
     console.warn('Selected template unavailable, falling back to default', error);
-    const fallback = await fetchTemplate('black');
-    setSelectedSlug('black');
-    return { template: fallback, slug: 'black', fromLocation: false };
+    const fallback = await fetchTemplate(DEFAULT_SLUG);
+    setSelectedSlug(DEFAULT_SLUG);
+    return { template: fallback, slug: DEFAULT_SLUG, fromLocation: false };
   }
 }
