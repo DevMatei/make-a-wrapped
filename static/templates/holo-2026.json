@@ -44,10 +44,10 @@
       "kind": "text",
       "text": "Top Artists",
       "x": 81,
-      "y": 1049,
+      "y": 1048,
       "font": {
-        "family": "Figtree",
-        "weight": 500,
+        "family": "Geist",
+        "weight": 400,
         "size": 32
       },
       "color": "label",
@@ -59,10 +59,10 @@
       "kind": "text",
       "text": "Top Songs",
       "x": 565,
-      "y": 1049,
+      "y": 1048,
       "font": {
-        "family": "Figtree",
-        "weight": 500,
+        "family": "Geist",
+        "weight": 400,
         "size": 32
       },
       "color": "label",
@@ -74,30 +74,31 @@
       "kind": "list",
       "slot": "artists",
       "x": 81,
-      "y": 1110,
+      "y": 1111,
       "font": {
-        "family": "Figtree",
+        "family": "Geist",
         "weight": 700,
         "size": 40
       },
       "color": "value",
       "lineHeight": 56,
-      "maxWidth": 420,
+      "maxWidth": 465,
       "minFontSize": 30,
       "ellipsize": true,
       "prefix": true,
-      "prefixSeparator": "  ",
+      "prefixSeparator": "  ",
       "baseline": "top",
-      "align": "left"
+      "align": "left",
+      "letterSpacing": -0.7
     },
     {
       "id": "tracks-list",
       "kind": "list",
       "slot": "tracks",
       "x": 565,
-      "y": 1110,
+      "y": 1111,
       "font": {
-        "family": "Figtree",
+        "family": "Geist",
         "weight": 700,
         "size": 40
       },
@@ -107,19 +108,20 @@
       "minFontSize": 30,
       "ellipsize": true,
       "prefix": true,
-      "prefixSeparator": "  ",
+      "prefixSeparator": "  ",
       "baseline": "top",
-      "align": "left"
+      "align": "left",
+      "letterSpacing": -0.7
     },
     {
       "id": "minutes-label",
       "kind": "text",
       "text": "Minutes Listened",
       "x": 81,
-      "y": 1470,
+      "y": 1469,
       "font": {
-        "family": "Figtree",
-        "weight": 500,
+        "family": "Geist",
+        "weight": 400,
         "size": 32
       },
       "color": "label",
@@ -131,10 +133,10 @@
       "kind": "text",
       "text": "Top Genre",
       "x": 565,
-      "y": 1470,
+      "y": 1469,
       "font": {
-        "family": "Figtree",
-        "weight": 500,
+        "family": "Geist",
+        "weight": 400,
         "size": 32
       },
       "color": "label",
@@ -146,9 +148,9 @@
       "kind": "slot",
       "slot": "minutes",
       "x": 81,
-      "y": 1530,
+      "y": 1532,
       "font": {
-        "family": "Figtree",
+        "family": "Geist",
         "weight": 800,
         "size": 64
       },
@@ -158,16 +160,17 @@
       "ellipsize": true,
       "prefix": false,
       "baseline": "top",
-      "align": "left"
+      "align": "left",
+      "letterSpacing": -3
     },
     {
       "id": "genre-value",
       "kind": "slot",
       "slot": "genre",
       "x": 565,
-      "y": 1530,
+      "y": 1532,
       "font": {
-        "family": "Figtree",
+        "family": "Geist",
         "weight": 800,
         "size": 64
       },
@@ -179,7 +182,8 @@
       "baseline": "top",
       "align": "left",
       "wrap": true,
-      "lineHeight": 79
+      "lineHeight": 79,
+      "letterSpacing": -3
     }
   ]
 }

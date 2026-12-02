@@ -386,6 +386,9 @@ function drawElement(ctx, template, element, data) {
   ctx.fillStyle = color;
   ctx.textBaseline = baseline;
   ctx.textAlign = align;
+  if (Number.isFinite(element.letterSpacing) && 'letterSpacing' in ctx) {
+    ctx.letterSpacing = `${element.letterSpacing}px`;
+  }
 
   if (element.kind === 'text') {
     ctx.fillText(typeof element.text === 'string' ? element.text : '', x, y);

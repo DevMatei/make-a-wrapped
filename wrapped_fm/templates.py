@@ -250,6 +250,9 @@ def _validate_element(raw, index: int) -> Dict[str, Any]:
             if isinstance(separator, str) and len(separator) <= 4:
                 element["prefixSeparator"] = separator
     element["font"] = _safe_font(raw.get("font"))
+    spacing = raw.get("letterSpacing")
+    if isinstance(spacing, (int, float)) and not isinstance(spacing, bool) and -20 <= spacing <= 40:
+        element["letterSpacing"] = spacing
     return element
 
 
