@@ -21,6 +21,7 @@ import { loadFonts, templateFontFamilies } from './fonts.js';
 import { createServiceSelector } from './service-selector.js';
 import { createPeriodSelector, loadPeriodDescriptor } from './period-selector.js';
 import { NavidromeClient } from './navidrome-client.js';
+import { JellyfinClient } from './jellyfin-client.js';
 import {
   formatRankedList,
   sanitiseRankedArray,
@@ -90,6 +91,10 @@ const navidromePasswordInput = document.getElementById('navidrome-password');
 const navidromeLoginFields = Array.from(document.querySelectorAll('[data-navidrome-login]'));
 const navidromeHeaderNote = document.getElementById('navidrome-header-note');
 const navidromeHeaderUser = document.getElementById('navidrome-header-user');
+const jellyfinFields = document.getElementById('jellyfin-fields');
+const jellyfinServerInput = document.getElementById('jellyfin-server');
+const jellyfinUsernameInput = document.getElementById('jellyfin-username');
+const jellyfinPasswordInput = document.getElementById('jellyfin-password');
 const malojaFields = document.getElementById('maloja-fields');
 const malojaServerInput = document.getElementById('maloja-server');
 const customFields = document.getElementById('custom-fields');
@@ -280,7 +285,14 @@ function isNavidromeSelected() {
   return getSelectedService() === 'navidrome';
 }
 
-const SNAPSHOT_BADGE_SERVICES = new Set(['navidrome', 'maloja', 'koito', 'rocksky', 'custom']);
+// services the browser talks to directly, so credentials never reach this server
+const BROWSER_CLIENT_SERVICES = new Set(['navidrome', 'jellyfin']);
+
+function isBrowserClientSelected() {
+  return BROWSER_CLIENT_SERVICES.has(getSelectedService());
+}
+
+const SNAPSHOT_BADGE_SERVICES = new Set(['navidrome', 'jellyfin', 'maloja', 'koito', 'rocksky', 'custom']);
 const SERVER_URL_SERVICES = {
   maloja: { label: 'maloja url', placeholder: 'https://maloja.example.com' },
   koito: { label: 'koito url', placeholder: 'https://koito.example.com' },
@@ -306,13 +318,13 @@ function applyNavidromeHeaderMode() {
   }
 }
 
-function clearNavidromeState() {
+function clearBrowserClientState() {
   if (state.coverObjectUrl && !state.customArtworkActive) {
     URL.revokeObjectURL(state.coverObjectUrl);
     state.coverObjectUrl = null;
   }
-  state.navidromeClient = null;
-  state.navidromeStats = null;
+  state.browserClient = null;
+  state.browserStats = null;
   hideBadgePanel();
 }
 
@@ -459,8 +471,9 @@ function setActiveBadgeChip(list, attr, value) {
 function handleServiceChange(nextValue) {
   const selectedService = nextValue || getSelectedService();
   const isNavidrome = selectedService === 'navidrome';
+  const isBrowserClient = BROWSER_CLIENT_SERVICES.has(selectedService);
   const serverCopy = SERVER_URL_SERVICES[selectedService];
-  const needsUsername = !serverCopy && !['navidrome', 'custom'].includes(selectedService);
+  const needsUsername = !serverCopy && !isBrowserClient && selectedService !== 'custom';
   const copy = getUsernameCopy(selectedService);
   if (usernameLabel) {
     usernameLabel.textContent = copy.label;
@@ -479,6 +492,12 @@ function handleServiceChange(nextValue) {
   if (navidromeFields) {
     navidromeFields.hidden = !isNavidrome;
   }
+  if (jellyfinUsernameInput) {
+    jellyfinUsernameInput.required = selectedService === 'jellyfin';
+  }
+  if (jellyfinFields) {
+    jellyfinFields.hidden = selectedService !== 'jellyfin';
+  }
   if (malojaFields) {
     malojaFields.hidden = !serverCopy;
   }
@@ -491,11 +510,9 @@ function handleServiceChange(nextValue) {
     customFields.hidden = selectedService !== 'custom';
   }
   if (turnstileWrapper) {
-    turnstileWrapper.hidden = Boolean(isNavidrome || !isTurnstileEnabled());
+    turnstileWrapper.hidden = Boolean(isBrowserClient || !isTurnstileEnabled());
   }
-  if (!isNavidrome) {
-    clearNavidromeState();
-  }
+  clearBrowserClientState();
   hideBadgePanel();
 }
 
@@ -543,6 +560,29 @@ function readNavidromeCredentials(username) {
   return {
     serverUrl: serverUrlRaw.replace(/\/+$/, ''),
     password,
+  };
+}
+
+function readJellyfinCredentials() {
+  if (!jellyfinServerInput || !jellyfinUsernameInput || !jellyfinPasswordInput) {
+    throw new Error('jellyfin inputs are missing.');
+  }
+  const serverUrlRaw = jellyfinServerInput.value.trim();
+  const username = jellyfinUsernameInput.value.trim();
+  if (!serverUrlRaw) {
+    throw new FieldError('enter your jellyfin server url.', jellyfinServerInput);
+  }
+  if (!/^https?:\/\//i.test(serverUrlRaw)) {
+    throw new FieldError('the server url needs http:// or https:// in front.', jellyfinServerInput);
+  }
+  if (!username) {
+    throw new FieldError('enter your jellyfin username.', jellyfinUsernameInput);
+  }
+  // jellyfin allows accounts without a password, so an empty one is fine
+  return {
+    serverUrl: serverUrlRaw.replace(/\/+$/, ''),
+    username,
+    password: jellyfinPasswordInput.value,
   };
 }
 
@@ -664,8 +704,8 @@ const state = {
   artworkSource: 'artist',
   turnstileToken: null,
   turnstileTokenExpiry: null,
-  navidromeClient: null,
-  navidromeStats: null,
+  browserClient: null,
+  browserStats: null,
   malojaServer: null,
   customData: null,
   sectionWarnings: [],
@@ -694,6 +734,8 @@ handleServiceChange(serviceSelector.getValue());
   navidromeServerInput,
   navidromeUsernameInput,
   navidromePasswordInput,
+  jellyfinServerInput,
+  jellyfinUsernameInput,
   malojaServerInput,
   customArtistsInput,
   customMinutesInput,
@@ -1192,7 +1234,7 @@ function formatErrorWithGuidance(error, context = '') {
   const lowerMessage = baseMessage.toLowerCase();
   const issueLink = `<a href="${GITHUB_ISSUES_URL}" target="_blank" rel="noopener noreferrer">open an issue on github</a>`;
 
-  if (error.__emptyResult || lowerMessage.includes('navidrome') || lowerMessage.includes('maloja') || lowerMessage.includes('koito') || lowerMessage.includes('rocksky')) {
+  if (error.__emptyResult || lowerMessage.includes('navidrome') || lowerMessage.includes('jellyfin') || lowerMessage.includes('maloja') || lowerMessage.includes('koito') || lowerMessage.includes('rocksky')) {
     return baseMessage;
   }
 
@@ -1814,9 +1856,19 @@ async function generateWrapped(event) {
   let username = usernameInput ? usernameInput.value.trim() : '';
 
   let navidromeCredentials = null;
+  let jellyfinCredentials = null;
   let malojaServer = null;
   let customData = null;
-  if (selectedService === 'navidrome') {
+  if (selectedService === 'jellyfin') {
+    try {
+      jellyfinCredentials = readJellyfinCredentials();
+      username = jellyfinCredentials.username;
+    } catch (credentialError) {
+      setStatus(credentialError.message, 'error');
+      markInvalid(credentialError.field);
+      return;
+    }
+  } else if (selectedService === 'navidrome') {
     try {
       if (isNavidromeHeaderMode()) {
         username = clientConfig.navidromeUser;
@@ -1847,20 +1899,27 @@ async function generateWrapped(event) {
     return;
   }
 
-  if (selectedService !== 'navidrome' && !ensureTurnstileTokenAvailable()) {
+  if (!BROWSER_CLIENT_SERVICES.has(selectedService) && !ensureTurnstileTokenAvailable()) {
     setStatus('finish the verification check first.', 'error');
     return;
   }
 
   if (selectedService === 'navidrome') {
-    state.navidromeClient = new NavidromeClient(
+    state.browserClient = new NavidromeClient(
       navidromeCredentials.serverUrl,
       username,
       navidromeCredentials.password,
       readNavidromeMethod(),
       { headerAuth: Boolean(navidromeCredentials.headerAuth) },
     );
-    state.navidromeStats = null;
+    state.browserStats = null;
+  } else if (selectedService === 'jellyfin') {
+    state.browserClient = new JellyfinClient(
+      jellyfinCredentials.serverUrl,
+      jellyfinCredentials.username,
+      jellyfinCredentials.password,
+    );
+    state.browserStats = null;
   }
 
   const periodLabel = (state.activeRange && state.activeRange.label) || 'this year';
@@ -1873,8 +1932,8 @@ async function generateWrapped(event) {
   hideBadgePanel();
 
   setLoading(true);
-  setStatus(selectedService === 'navidrome'
-    ? 'talking to your navidrome server...'
+  setStatus(BROWSER_CLIENT_SERVICES.has(selectedService)
+    ? `talking to your ${selectedService} server...`
     : `pulling your stats for ${periodLabel}...`);
   scrollIntoViewIfNarrow(posterEl);
 
@@ -2040,11 +2099,11 @@ async function uploadArtworkToServer(file) {
 }
 
 async function loadCoverArt(username, { artistNames = null } = {}) {
-  if (isNavidromeSelected()) {
+  if (isBrowserClientSelected()) {
     if (state.customArtworkActive && state.customArtworkUrl) {
       return applyCustomArtwork();
     }
-    return loadNavidromeCoverArt();
+    return loadBrowserClientCoverArt();
   }
   await ensureClientConfigLoaded();
   if (state.customArtworkActive && state.customArtworkUrl) {
@@ -2161,8 +2220,8 @@ async function loadCoverArt(username, { artistNames = null } = {}) {
   return false;
 }
 
-async function loadNavidromeCoverArt() {
-  if (!state.navidromeClient || !state.navidromeStats) {
+async function loadBrowserClientCoverArt() {
+  if (!state.browserClient || !state.browserStats) {
     await loadImage(artistImg, BACKGROUND_SOURCES.black);
     return false;
   }
@@ -2171,20 +2230,22 @@ async function loadNavidromeCoverArt() {
     URL.revokeObjectURL(state.coverObjectUrl);
     state.coverObjectUrl = null;
   }
-  const topAlbums = Array.isArray(state.navidromeStats.topAlbumsByPlaycount)
-    ? state.navidromeStats.topAlbumsByPlaycount
+  const topAlbums = Array.isArray(state.browserStats.topAlbumsByPlaycount)
+    ? state.browserStats.topAlbumsByPlaycount
     : [];
-  const topSongs = Array.isArray(state.navidromeStats.topSongsByPlaycount)
-    ? state.navidromeStats.topSongsByPlaycount
+  const topSongs = Array.isArray(state.browserStats.topSongsByPlaycount)
+    ? state.browserStats.topSongsByPlaycount
     : [];
-  const coverSource = topAlbums[0] || topSongs[0] || {};
+  const coverSource = topAlbums.find((entry) => entry.coverArtId)
+    || topSongs.find((entry) => entry.coverArtId)
+    || topAlbums[0] || topSongs[0] || {};
   const coverId = coverSource.coverArtId || coverSource.id || coverSource.albumId;
   if (!coverId) {
     await loadImage(artistImg, BACKGROUND_SOURCES.black);
     return false;
   }
   try {
-    const blob = await state.navidromeClient.fetchCoverArt(coverId);
+    const blob = await state.browserClient.fetchCoverArt(coverId);
     if (!blob) {
       throw new Error('Empty cover art response');
     }
@@ -2195,15 +2256,15 @@ async function loadNavidromeCoverArt() {
     }
     return true;
   } catch (error) {
-    console.error('Unable to load Navidrome cover art', error);
+    console.error(`Unable to load ${getSelectedService()} cover art`, error);
     await loadImage(artistImg, BACKGROUND_SOURCES.black);
     return false;
   }
 }
 
 async function updateSections(username, sections) {
-  if (isNavidromeSelected()) {
-    await updateNavidromeSections(sections);
+  if (isBrowserClientSelected()) {
+    await updateBrowserClientSections(sections);
     refreshSectionDisplays();
     return;
   }
@@ -2437,21 +2498,21 @@ async function updateListenBrainzSections(username, sections) {
   }
 }
 
-async function updateNavidromeSections(sections) {
-  if (!state.navidromeClient) {
-    throw new Error('lost the navidrome connection. enter your server details again.');
+async function updateBrowserClientSections(sections) {
+  if (!state.browserClient) {
+    throw new Error(`lost the ${getSelectedService()} connection. enter your server details again.`);
   }
-  const needsStats = !state.navidromeStats || sections.some((section) => section !== 'image');
+  const needsStats = !state.browserStats || sections.some((section) => section !== 'image');
   if (needsStats) {
-    state.navidromeStats = await state.navidromeClient.stats((percent, message, step) => {
+    state.browserStats = await state.browserClient.stats((percent, message, step) => {
       const pct = Number.isFinite(percent) ? `${Math.round(percent)}%` : '';
       const prefix = step ? `${step}: ` : '';
       setStatus(`${prefix}${message} ${pct}`.trim().toLowerCase());
     }, state.activeRange);
   }
-  const stats = state.navidromeStats;
+  const stats = state.browserStats;
   if (!stats) {
-    throw new Error("couldn't get stats from navidrome.");
+    throw new Error(`couldn't get stats from ${getSelectedService()}.`);
   }
   if (sections.includes('artists') || !Array.isArray(state.generatedData.artists)) {
     state.generatedData.artists = (stats.topArtistsByPlays || [])
@@ -2477,7 +2538,7 @@ async function updateNavidromeSections(sections) {
     if (state.customArtworkActive && state.customArtworkUrl) {
       state.isCoverReady = await applyCustomArtwork();
     } else {
-      state.isCoverReady = await loadNavidromeCoverArt();
+      state.isCoverReady = await loadBrowserClientCoverArt();
     }
   }
 }

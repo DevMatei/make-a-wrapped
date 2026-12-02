@@ -2,7 +2,7 @@
 
 # 🎧 make a wrapped
 
-**spotify wrapped style recaps for listenbrainz, last.fm, libre.fm, sonosphere, navidrome, maloja, koito and rocksky.**<br>
+**spotify wrapped style recaps for listenbrainz, last.fm, libre.fm, sonosphere, navidrome, jellyfin, maloja, koito and rocksky.**<br>
 free, open source, no account, and you don't have to wait for december.
 
 <a href="https://github.com/DevMatei/make-a-wrapped/stargazers"><img src="https://img.shields.io/github/stars/DevMatei/make-a-wrapped?style=for-the-badge&labelColor=1a1625&color=c084fc&logo=github&logoColor=c084fc" alt="stars"></a>
@@ -34,7 +34,7 @@ there's a [discord](https://discord.gg/ucFGpJdznF) too, come say hi, post your w
 
 ## 💡 what it does
 
-* **eight services plus custom:** listenbrainz, last.fm, libre.fm, [sonosphere](https://sonosphere.fm), navidrome, maloja, [koito](https://github.com/gabehf/koito) and [rocksky](https://rocksky.app). public stats need no login, and navidrome runs fully in your browser so your server password never touches mine. no supported service? pick custom and type your own top artists, tracks, minutes and genre
+* **nine services plus custom:** listenbrainz, last.fm, libre.fm, [sonosphere](https://sonosphere.fm), navidrome, [jellyfin](https://jellyfin.org), maloja, [koito](https://github.com/gabehf/koito) and [rocksky](https://rocksky.app). public stats need no login, and navidrome and jellyfin run fully in your browser so your server password never touches mine. jellyfin only keeps a play count and last played date per song, so a song counts toward a time frame with all its plays if you last played it there. no supported service? pick custom and type your own top artists, tracks, minutes and genre
 * **any time frame:** this year, last year, last 12 months, this month, last month, a specific month or all time. no waiting for december
 * **artist art that actually shows up:** tries last.fm first, then musicbrainz and wikidata. if all of that fails, upload your own and zoom/position it by hand
 * **templates:** built-in themes plus community ones from the [template library](https://wrapped.devmatei.com/marketplace), and a [visual editor](https://wrapped.devmatei.com/editor) to make your own without touching code (both **beta**)
@@ -65,7 +65,7 @@ put your top artist on your github profile or website. it's a live svg, cached s
 ![minutes](https://wrapped.devmatei.com/badge/YOUR_USERNAME?type=minutes&service=lastfm&range=this_month&color=ff6b9d)
 ```
 
-**navidrome, maloja, koito, rocksky and custom badges** work differently, since your server credentials never touch this app. make your wrapped, hit "copy readme badge", and your browser publishes just the final numbers (top artist, track, genre, minutes, nothing else) under a private key kept in your browser. the badge url stays the same when you regenerate, only you can update it, and it expires after 60 days unless you refresh it.
+**navidrome, jellyfin, maloja, koito, rocksky and custom badges** work differently, since your server credentials never touch this app. make your wrapped, hit "copy readme badge", and your browser publishes just the final numbers (top artist, track, genre, minutes, nothing else) under a private key kept in your browser. the badge url stays the same when you regenerate, only you can update it, and it expires after 60 days unless you refresh it.
 
 ## 🔌 developer api (beta)
 
@@ -297,7 +297,7 @@ i'm matei ([devmatei](https://devmatei.com)), full-stack dev from moldova. i bui
 
 [agpl-3.0](./LICENSE), share alike. if you run a modified version publicly, share your changes.
 
-not affiliated with spotify, listenbrainz, last.fm, libre.fm, sonosphere, navidrome, maloja, koito, rocksky or musicbrainz. just a fan thing built for fun.
+not affiliated with spotify, listenbrainz, last.fm, libre.fm, sonosphere, navidrome, jellyfin, maloja, koito, rocksky or musicbrainz. just a fan thing built for fun.
 
 <div align="center">
 <br>

@@ -1,4 +1,4 @@
-const SERVICE_VALUES = ['listenbrainz', 'sonosphere', 'lastfm', 'librefm', 'navidrome', 'maloja', 'koito', 'rocksky', 'custom'];
+const SERVICE_VALUES = ['listenbrainz', 'sonosphere', 'lastfm', 'librefm', 'navidrome', 'jellyfin', 'maloja', 'koito', 'rocksky', 'custom'];
 
 export function createServiceSelector() {
   const serviceInput = document.getElementById('service');

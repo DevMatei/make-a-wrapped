@@ -187,6 +187,7 @@ class WrappedApiTests(ApiTestCase):
             ("invalid period", {"source": {**provider, "range": {"preset": "specific_month", "month": 13, "year": 2025}}}, 400, "not a valid period"),
             ("missing template", {"data": {"artists": ["A"]}, "template": "missing-template"}, 404, "Template not found"),
             ("navidrome", {"source": {**provider, "provider": "navidrome"}}, 400, "browser-only"),
+            ("jellyfin", {"source": {**provider, "provider": "jellyfin"}}, 400, "browser-only"),
             ("provider limit", {"source": {**provider, "limit": 11}}, 400, "source.limit"),
             ("artwork source", {"data": {"artists": ["A"]}, "artwork": {"provider": "listenbrainz", "username": "fan", "source": "cover"}}, 400, "artwork.source"),
             ("format", {"data": {"artists": ["A"]}, "format": "html"}, 400, "format must be png or svg"),
