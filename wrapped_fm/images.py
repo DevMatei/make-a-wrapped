@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
+from werkzeug.exceptions import HTTPException
+
 from .cache import TTLCache
 from .config import (
     COVER_ART_API,
@@ -55,7 +57,7 @@ SAFE_IMAGE_HOST_SUFFIXES = (
     "musicbrainz.org",
     "images-amazon.com",
 )
-SAFE_IMAGE_HOSTS = {"lastfm.freetls.fastly.net"}
+SAFE_IMAGE_HOSTS = {"lastfm.freetls.fastly.net", "lastfm-img.freetls.fastly.net"}
 MAX_IMAGE_REDIRECTS = 3
 
 
@@ -381,6 +383,14 @@ def _download_lastfm_artist_image_uncached(artist_name: str, artist_mbid: Option
     return None
 
 
+def _try_lastfm_artist_image(artist_name: str, artist_mbid: Optional[str]):
+    # False means last.fm is busy, so skip straight to the musicbrainz fallback
+    try:
+        return _download_lastfm_artist_image(artist_name, artist_mbid, service="lastfm")
+    except HTTPException:
+        return False
+
+
 def _collect_artist_candidates(
     username: str,
     *,
@@ -511,7 +521,9 @@ def fetch_artist_image_by_names(artist_names: List[str]) -> ImageResult:
         raise ImageQueueBusyError
     try:
         for name in names:
-            art = _download_lastfm_artist_image(name, None, service="lastfm")
+            art = _try_lastfm_artist_image(name, None)
+            if art is False:
+                break
             if art:
                 return ImageResult(art[0] or "image/jpeg", art[1], max(queue_position - 1, 0))
         for name in names:
@@ -563,7 +575,9 @@ def fetch_top_artist_image(
                 # artist art always comes from Last.fm first (best photo quality),
                 # regardless of which scrobble service was actually selected
                 for artist_name, artist_mbid in artist_candidates:
-                    art = _download_lastfm_artist_image(artist_name, artist_mbid, service="lastfm")
+                    art = _try_lastfm_artist_image(artist_name, artist_mbid)
+                    if art is False:
+                        break
                     if art:
                         content_type, content = art
                         return ImageResult(content_type or "image/jpeg", content, max(queue_position - 1, 0))
