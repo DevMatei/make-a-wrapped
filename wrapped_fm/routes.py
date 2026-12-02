@@ -614,7 +614,9 @@ def get_badge(username: str) -> Response:
 @bp.route("/api/badge/publish", methods=["POST"])
 @rate_limit(IMAGE_RATE_LIMIT)
 def publish_badge_snapshot() -> Response:
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        abort(400, description="Expected a JSON object.")
     try:
         badge_id = store_snapshot(payload.get("secret"), payload.get("values"))
     except SnapshotInvalidError as exc:

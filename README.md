@@ -147,6 +147,7 @@ everything goes in `.env`. [`.env.example`](./.env.example) has the common ones 
 | `LIBREFM_API` | `https://libre.fm/2.0/` | |
 | `MUSICBRAINZ_API` | `https://musicbrainz.org/ws/2` | |
 | `COVER_ART_API` | `https://coverartarchive.org/release` | |
+| `LISTENBRAINZ_TOKEN` | none | optional user token from listenbrainz.org/settings, gets higher listenbrainz rate limits |
 | `LISTENBRAINZ_USER_AGENT`, `MUSICBRAINZ_USER_AGENT`, `LASTFM_USER_AGENT`, `LIBREFM_USER_AGENT` | `make-a-wrapped/1.0 (...)` | be nice and put your own contact in these if you self-host |
 | `SITE_URL` | `https://wrapped.devmatei.com` | public url, used for seo tags and api links |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | none | picked up automatically if you tunnel through a proxy |
