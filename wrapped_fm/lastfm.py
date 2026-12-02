@@ -136,9 +136,19 @@ def _call_lastfm_uncached(provider: _Provider, query: Dict[str, str], user: str,
         data = response.json()
     except ValueError:
         abort(502, description="Invalid response from music service")
+    if not isinstance(data, dict):
+        abort(502, description="Invalid response from music service")
     error_code = data.get("error")
     if error_code:
         message = data.get("message", "Music service request failed")
+        if isinstance(error_code, dict):
+            # libre.fm sometimes nests the error as {"code": .., "#text": ..}
+            message = error_code.get("#text") or message
+            error_code = error_code.get("code")
+        try:
+            error_code = int(error_code)
+        except (TypeError, ValueError):
+            abort(502, description=str(message))
         if error_code == 29:
             abort(503, description="The music service is busy right now. Try again in a minute.")
         if error_code in {6, 7}:
