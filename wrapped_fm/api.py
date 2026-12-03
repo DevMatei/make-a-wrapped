@@ -697,6 +697,7 @@ def _render_image(
     *,
     sample_art: bool = False,
     output_width: int | None = None,
+    cobrand: str | None = None,
 ) -> bytes:
     canvas = template.get("canvas")
     if not isinstance(canvas, dict):
@@ -725,6 +726,7 @@ def _render_image(
         "format": output_format,
         "sampleArt": sample_art,
         "outputWidth": output_width,
+        "cobrand": cobrand,
     }).encode("utf-8")
     project_root = Path(__file__).resolve().parent.parent
     renderer = project_root / "scripts" / "render-wrapped.mjs"
@@ -814,7 +816,11 @@ def generate_wrapped_api() -> Response:
             render_template["artwork"]["contain"] = artwork_fit == "contain"
             if artwork_options and artwork_options[0].get("source") == "release":
                 render_template["artwork"]["cropFocus"] = "center"
-        image_bytes = _render_image(render_template, data, image_data, output_format)
+        # partner watermark only on official templates, community ones keep the normal mark
+        cobrand = None
+        if source_info and source_info.get("provider") == "sonosphere" and selected_template.get("origin") == "official":
+            cobrand = "sonosphere"
+        image_bytes = _render_image(render_template, data, image_data, output_format, cobrand=cobrand)
     finally:
         _render_slots.release()
 

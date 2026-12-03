@@ -399,11 +399,22 @@ function drawElement(ctx, template, element, data) {
     const lineHeight = Number.isFinite(element.lineHeight) ? element.lineHeight : 72;
     const prefix = element.prefix !== false;
     const list = Array.isArray(items) ? items : [];
+    const separator = typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. ';
+    // digits aren't the same width, so line the names up after the widest number
+    const column = prefix && align === 'left'
+      ? Math.max(0, ...list.map((_, index) => ctx.measureText(`${index + 1}${separator}`).width))
+      : 0;
     list.forEach((item, index) => {
       const value = typeof item === 'string' ? item : '';
       let label = value;
+      if (column) {
+        const rowY = y + index * lineHeight;
+        ctx.fillText(`${index + 1}${separator}`.trimEnd(), x, rowY);
+        ctx.fillText(ellipsize(ctx, value, Math.max(0, maxWidth - column)), x + column, rowY);
+        return;
+      }
       if (prefix) {
-        const prefixText = `${index + 1}${typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. '}`;
+        const prefixText = `${index + 1}${separator}`;
         const prefixWidth = ctx.measureText(prefixText).width;
         const availableWidth = Math.max(0, maxWidth - prefixWidth);
         label = `${prefixText}${ellipsize(ctx, value, availableWidth)}`;
@@ -436,6 +447,9 @@ function drawElement(ctx, template, element, data) {
 
 const WATERMARK_BRAND = 'wrapped';
 const WATERMARK_DOMAIN = '.devmatei.com';
+const COBRANDS = {
+  sonosphere: { name: 'sonosphere', circle: '#2438d6', planet: '#ffcf33' },
+};
 
 function elementBoxes(ctx, template, data, artImage) {
   const boxes = [];
@@ -521,15 +535,48 @@ function averageColor(ctx, rect) {
   }
 }
 
-function measureWatermark(ctx, size) {
+function measureWatermark(ctx, size, cobrand = null) {
   ctx.font = `700 ${size}px Nunito`;
   const brand = ctx.measureText(WATERMARK_BRAND).width;
   ctx.font = `400 ${size}px Nunito`;
   const domain = ctx.measureText(WATERMARK_DOMAIN).width;
-  return { brand, domain, width: brand + domain };
+  if (!cobrand) {
+    return { brand, domain, width: brand + domain };
+  }
+  const logo = size * 1.15;
+  const gap = size * 0.35;
+  ctx.font = `700 ${size}px Nunito`;
+  const partner = ctx.measureText(cobrand.name).width;
+  ctx.font = `400 ${size}px Nunito`;
+  const cross = ctx.measureText(' x ').width;
+  const lead = logo + gap + partner + cross;
+  return { brand, domain, logo, gap, partner, cross, lead, width: lead + brand + domain };
 }
 
-function placeWatermark(ctx, template, boxes) {
+function drawCobrandLogo(ctx, cobrand, x, y, size) {
+  const r = size / 2;
+  const cx = x + r;
+  const cy = y - r;
+  const unit = (size * 0.77) / 40;
+  ctx.save();
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = cobrand.circle;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = cobrand.planet;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11 * unit, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = cobrand.planet;
+  ctx.lineWidth = 3.6 * unit;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 18.5 * unit, 7 * unit, (-22 * Math.PI) / 180, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function placeWatermark(ctx, template, boxes, cobrand = null) {
   const { width, height } = template.canvas;
   const margin = Math.round(Math.min(width, height) * 0.024);
   const contentRight = boxes.reduce((edge, box) => Math.max(edge, Math.min(box.gridRight ?? box.right, width - margin)), 0);
@@ -540,7 +587,7 @@ function placeWatermark(ctx, template, boxes) {
     && rect.top < box.bottom + 8 && rect.bottom > box.top - 8);
   const baseSize = Math.max(14, Math.round(width * 0.022));
   for (let size = baseSize; size >= Math.max(12, baseSize - 6); size -= 2) {
-    const metrics = measureWatermark(ctx, size);
+    const metrics = measureWatermark(ctx, size, cobrand);
     const bottomY = height - margin;
     const topY = margin + size * 0.75;
     const spots = [
@@ -557,15 +604,15 @@ function placeWatermark(ctx, template, boxes) {
     }
   }
   const size = Math.max(12, baseSize - 6);
-  const metrics = measureWatermark(ctx, size);
+  const metrics = measureWatermark(ctx, size, cobrand);
   const x = right - metrics.width;
   const y = height - margin;
   return { x, y, size, metrics, rect: { left: x, right: x + metrics.width, top: y - size * 0.75, bottom: y + size * 0.25 }, crowded: true };
 }
 
-function drawWatermark(ctx, template, data, art) {
+function drawWatermark(ctx, template, data, art, cobrand = null) {
   ctx.save();
-  const spot = placeWatermark(ctx, template, elementBoxes(ctx, template, data, art));
+  const spot = placeWatermark(ctx, template, elementBoxes(ctx, template, data, art), cobrand);
   const background = averageColor(ctx, spot.rect);
   let ink = hexToRgb(template.palette && template.palette.label) || [255, 255, 255];
   let alpha = 0.68;
@@ -587,14 +634,25 @@ function drawWatermark(ctx, template, data, art) {
   }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+  let x = spot.x;
+  if (cobrand) {
+    const { logo, gap, partner } = spot.metrics;
+    drawCobrandLogo(ctx, cobrand, x, spot.y + spot.size * 0.2, logo);
+    x += logo + gap;
+    ctx.font = `700 ${spot.size}px Nunito`;
+    ctx.fillText(cobrand.name, x, spot.y);
+    ctx.font = `400 ${spot.size}px Nunito`;
+    ctx.fillText(' x ', x + partner, spot.y);
+    x = spot.x + spot.metrics.lead;
+  }
   ctx.font = `700 ${spot.size}px Nunito`;
-  ctx.fillText(WATERMARK_BRAND, spot.x, spot.y);
+  ctx.fillText(WATERMARK_BRAND, x, spot.y);
   ctx.font = `400 ${spot.size}px Nunito`;
-  ctx.fillText(WATERMARK_DOMAIN, spot.x + spot.metrics.brand, spot.y);
+  ctx.fillText(WATERMARK_DOMAIN, x + spot.metrics.brand, spot.y);
   ctx.restore();
 }
 
-export function renderTemplate(ctx, template, { data = {}, art = null, artTransform = {}, showElements = true, watermark = true } = {}) {
+export function renderTemplate(ctx, template, { data = {}, art = null, artTransform = {}, showElements = true, watermark = true, cobrand = null } = {}) {
   const canvas = template.canvas || DEFAULT_CANVAS;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   drawBackground(ctx, template);
@@ -603,7 +661,7 @@ export function renderTemplate(ctx, template, { data = {}, art = null, artTransf
     drawElements(ctx, template, data);
   }
   if (watermark) {
-    drawWatermark(ctx, template, showElements ? data : {}, art);
+    drawWatermark(ctx, template, showElements ? data : {}, art, COBRANDS[cobrand] || null);
   }
 }
 
