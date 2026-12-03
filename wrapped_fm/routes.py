@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import io
 import ipaddress
 import json
@@ -496,22 +497,28 @@ def _asset_from_primary(rel_path: str) -> bytes:
     return response.content
 
 
-def _require_reviewer() -> None:
+REVIEW_KEY_HEADER = "X-Review-Key"
+
+
+def _check_review_key(token: str) -> None:
     if not TEMPLATE_REVIEW_KEY:
         abort(404, description="Template review is disabled.")
-    auth = request.headers.get("Authorization", "")
-    token = auth[7:].strip() if auth.startswith("Bearer ") else ""
-    if not token or token != TEMPLATE_REVIEW_KEY:
+    if not token or not hmac.compare_digest(token.encode(), TEMPLATE_REVIEW_KEY.encode()):
         abort(401, description="Review key is required.")
 
 
 @bp.route("/api/templates/review", methods=["POST"])
 @rate_limit(STATS_RATE_LIMIT)
 def review_templates_api() -> Response:
-    _require_reviewer()
+    auth = request.headers.get("Authorization", "")
+    token = auth[7:].strip() if auth.startswith("Bearer ") else ""
     payload = request.get_json(silent=True) or {}
     if cluster.is_replica():
-        return jsonify(_forward_to_primary("review", json=payload))
+        # replicas don't hold the review key, the primary checks it
+        if not token:
+            abort(401, description="Review key is required.")
+        return jsonify(_forward_to_primary("review", json=payload, headers={REVIEW_KEY_HEADER: token}))
+    _check_review_key(token)
     return jsonify(_review_templates(payload))
 
 
@@ -722,7 +729,11 @@ def internal_template_asset() -> Response:
 
 @bp.route("/internal/templates/review", methods=["POST"])
 def internal_review_templates() -> Response:
-    return _internal(lambda: _review_templates(request.get_json(silent=True) or {}))
+    def handler():
+        _check_review_key(request.headers.get(REVIEW_KEY_HEADER, "").strip())
+        return _review_templates(request.get_json(silent=True) or {})
+
+    return _internal(handler)
 
 
 @bp.route("/internal/templates/manifest", methods=["GET"])
