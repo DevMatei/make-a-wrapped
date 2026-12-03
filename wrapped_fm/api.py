@@ -40,6 +40,7 @@ from .date_range import resolve_preset
 from .genres import get_top_genre
 from .lastfm import (
     estimate_lastfm_listen_minutes,
+    get_lastfm_top_albums,
     get_lastfm_top_artists,
     get_lastfm_top_genre,
     get_lastfm_top_tracks,
@@ -49,6 +50,7 @@ from .listenbrainz import (
     clamp_top_number,
     estimate_total_listen_minutes,
     get_top_artists_payload,
+    get_top_releases_payload,
     get_top_tracks_payload,
 )
 from .images import (
@@ -75,10 +77,11 @@ MAX_RANKED_ITEMS = 10
 DEFAULT_PROVIDER_ITEM_COUNT = 5
 MAX_TEXT_LENGTH = 120
 PROVIDER_SERVICES = {"listenbrainz", "sonosphere", "lastfm", "librefm"}
-CUSTOM_FIELDS = {"artists", "tracks", "minutes", "genre", "period", "artwork"}
+CUSTOM_FIELDS = {"artists", "tracks", "albums", "minutes", "genre", "period", "artwork"}
 PREVIEW_DATA = {
     "artists": ["Phoebe Bridgers", "Tame Impala", "Radiohead", "Fleetwood Mac", "Kendrick Lamar"],
     "tracks": ["Motion Sickness", "The Less I Know the Better", "Weird Fishes", "Dreams", "Money Trees"],
+    "albums": ["Punisher", "Currents", "OK Computer", "Rumours", "DAMN."],
     "minutes": "48,213",
     "genre": "Indie Rock",
     "period": {"label": "Sample"},
@@ -252,6 +255,7 @@ def _custom_data(raw: dict) -> tuple[dict, bytes | None]:
 
     artists = _ranked_items(raw.get("artists", []), "data.artists")
     tracks = _ranked_items(raw.get("tracks", []), "data.tracks")
+    albums = _ranked_items(raw.get("albums", []), "data.albums")
     if not artists and not tracks:
         abort(400, description="data must include at least one artist or track.")
 
@@ -281,8 +285,16 @@ def _custom_data(raw: dict) -> tuple[dict, bytes | None]:
     artwork_data = _decode_data_image(artwork, "data.artwork", MAX_CUSTOM_ARTWORK_BYTES) if artwork is not None else None
     if artwork_data:
         _validate_image_dimensions(artwork_data, "data.artwork")
-    data = {"artists": artists, "tracks": tracks, "minutes": minutes, "genre": genre, "period": period}
+    data = {"artists": artists, "tracks": tracks, "albums": albums, "minutes": minutes, "genre": genre, "period": period}
     return data, artwork_data
+
+
+def _optional_albums(fetch) -> list:
+    try:
+        return fetch()
+    except Exception:
+        current_app.logger.info("Top albums lookup failed, rendering without albums", exc_info=True)
+        return []
 
 
 def _provider_data(source: dict) -> tuple[dict, dict, object]:
@@ -345,11 +357,15 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
         if service in LB_COMPATIBLE_SERVICES:
             artists = [item.get("artist_name", "Unknown artist") for item in get_top_artists_payload(username, count, range_obj=range_obj, service=service)]
             tracks = [item.get("track_name", "Unknown track") for item in get_top_tracks_payload(username, count, range_obj=range_obj, service=service)]
+            albums = _optional_albums(
+                lambda: [item.get("release_name", "Unknown album") for item in get_top_releases_payload(username, count, range_obj=range_obj, service=service)]
+            )
             minutes = estimate_total_listen_minutes(username, range_obj=range_obj, service=service)
             genre = get_top_genre(username, range_obj=range_obj, service=service)
         else:
             artists = get_lastfm_top_artists(username, count, range_obj=range_obj, service=service)
             tracks = get_lastfm_top_tracks(username, count, range_obj=range_obj, service=service)
+            albums = _optional_albums(lambda: get_lastfm_top_albums(username, count, range_obj=range_obj, service=service))
             minutes = estimate_lastfm_listen_minutes(username, range_obj=range_obj, service=service)
             genre = get_lastfm_top_genre(username, range_obj=range_obj, service=service)
     except Exception:
@@ -359,6 +375,7 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
     data = {
         "artists": [_clean_text(value, "provider artist") for value in artists[:count]],
         "tracks": [_clean_text(value, "provider track") for value in tracks[:count]],
+        "albums": [_clean_text(value, "provider album") for value in albums[:count]],
         "minutes": str(minutes),
         "genre": _clean_text(genre or "No genre", "provider genre"),
         "period": {

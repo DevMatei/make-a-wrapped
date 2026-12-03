@@ -559,12 +559,16 @@ def _format_top_tracks(counter: Counter, limit: int) -> List[Dict[str, object]]:
 
 
 def _format_top_releases(counter: Counter, limit: int) -> List[Dict[str, object]]:
+    grouped: Dict[Tuple[str, str], Dict[str, object]] = {}
+    # the same album shows up under several release mbids (editions, missing mbids), so group by name
+    for (release_name, artist_name, release_mbid), count in counter.items():
+        key = (" ".join(release_name.casefold().split()), " ".join(artist_name.casefold().split()))
+        entry = grouped.setdefault(key, {"release_name": release_name, "artist_name": artist_name, "release_mbid": None, "listen_count": 0, "display_count": 0})
+        entry["listen_count"] = int(entry["listen_count"]) + count
+        if count > entry["display_count"]:
+            entry.update(release_name=release_name, artist_name=artist_name, release_mbid=release_mbid, display_count=count)
+    results = sorted(grouped.values(), key=lambda entry: int(entry["listen_count"]), reverse=True)
     return [
-        {
-            "release_name": release_name,
-            "artist_name": artist_name,
-            "release_mbid": release_mbid,
-            "listen_count": count,
-        }
-        for (release_name, artist_name, release_mbid), count in counter.most_common(limit)
+        {key: value for key, value in entry.items() if key != "display_count"}
+        for entry in results[:limit]
     ]

@@ -6,6 +6,7 @@ import { loadFonts, templateFontFamilies } from './fonts.js';
 const PREVIEW_DATA = {
   artists: ['Phoebe Bridgers', 'Tame Impala', 'Radiohead', 'Fleetwood Mac', 'Kendrick Lamar'],
   tracks: ['Motion Sickness', 'The Less I Know the Better', 'Weird Fishes', 'Dreams', 'Money Trees'],
+  albums: ['Punisher', 'Currents', 'OK Computer', 'Rumours', 'DAMN.'],
   minutes: '48,213',
   genre: 'Indie Rock',
 };

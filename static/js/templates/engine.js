@@ -75,6 +75,8 @@ export function resolveSlotDisplay(data, slot) {
       return Array.isArray(safeData.artists) ? safeData.artists : [];
     case 'tracks':
       return Array.isArray(safeData.tracks) ? safeData.tracks : [];
+    case 'albums':
+      return Array.isArray(safeData.albums) ? safeData.albums : [];
     case 'minutes':
       if (typeof safeData.minutes === 'string') {
         return safeData.minutes;

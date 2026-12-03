@@ -746,7 +746,7 @@ function renderPropertiesPanel() {
     propertiesEl.appendChild(fieldText(element.text, 'text', (value) => { element.text = value; markDirty(); }));
   } else {
     const slotOptions = (element.kind === 'list')
-      ? [{ value: 'artists', label: 'top artists' }, { value: 'tracks', label: 'top tracks' }]
+      ? [{ value: 'artists', label: 'top artists' }, { value: 'tracks', label: 'top tracks' }, { value: 'albums', label: 'top albums' }]
       : [{ value: 'minutes', label: 'minutes listened' }, { value: 'genre', label: 'top genre' }];
     propertiesEl.appendChild(fieldSelect(slotOptions, element.slot, 'show', (value) => { element.slot = value; render(); renderElementsList(); renderPropertiesPanel(); }));
     if (element.kind === 'slot' && element.slot === 'genre') {

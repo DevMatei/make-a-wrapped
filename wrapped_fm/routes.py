@@ -823,7 +823,7 @@ def fetch_custom_artwork(token: str) -> Response:
 @bp.route("/top/albums/<username>/<int:number>")
 @require_turnstile
 @rate_limit(STATS_RATE_LIMIT)
-def get_top_albums(username: str, number: int) -> str:
+def get_top_albums(username: str, number: int):
     number = clamp_top_number(number)
     service = _resolve_stats_service()
     range_obj = _resolve_date_range()
@@ -831,8 +831,8 @@ def get_top_albums(username: str, number: int) -> str:
         names, _ = _safe_lastfm_albums(username, number, range_obj, service=service)
     else:
         releases, _ = _safe_lb_releases(username, number, range_obj, service=service)
-        names = [release.get("release_name", "Unknown Release") for release in releases]
-    response = current_app.response_class(format_ranked_lines(names), mimetype="text/plain")
+        names = [release.get("release_name", "Unknown album") for release in releases]
+    response = jsonify({"albums": names, "period": _range_metadata(range_obj)})
     _set_period_header(response, range_obj)
     return response
 

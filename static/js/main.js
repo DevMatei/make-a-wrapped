@@ -101,6 +101,7 @@ const customFields = document.getElementById('custom-fields');
 const customNameInput = document.getElementById('custom-name');
 const customArtistsInput = document.getElementById('custom-artists');
 const customTracksInput = document.getElementById('custom-tracks');
+const customAlbumsInput = document.getElementById('custom-albums');
 const customMinutesInput = document.getElementById('custom-minutes');
 const customGenreInput = document.getElementById('custom-genre');
 const wrappedCountEl = document.getElementById('wrapped-count');
@@ -660,6 +661,7 @@ function readCustomData() {
     name,
     artists,
     tracks,
+    albums: readLines(customAlbumsInput),
     minutes: minutesRaw ? Number(minutesRaw).toLocaleString() : '0',
     genre: (customGenreInput && customGenreInput.value.trim().slice(0, 40)) || 'No genre',
   };
@@ -2368,6 +2370,18 @@ async function updateListenBrainzSections(username, sections) {
         if (topTracksEl) topTracksEl.textContent = formatRankedList(tracks);
       },
     });
+    // albums only show up in templates that ask for them, so a failure here stays quiet
+    queue.push({
+      section: 'Top albums',
+      run: async () => {
+        try {
+          const payload = await fetchJson(`/top/albums/${encodeURIComponent(username)}/5`);
+          state.generatedData.albums = sanitiseRankedArray(payload && payload.albums).slice(0, 5);
+        } catch (error) {
+          state.generatedData.albums = [];
+        }
+      },
+    });
   }
 
   if (sections.includes('time')) {
@@ -2556,6 +2570,9 @@ async function updateBrowserClientSections(sections) {
     state.generatedData.tracks = (stats.topSongsByPlaycount || [])
       .slice(0, 5)
       .map((song) => song.title || 'Unknown track');
+    state.generatedData.albums = (stats.topAlbumsByPlaycount || [])
+      .slice(0, 5)
+      .map((album) => album.name || 'Unknown album');
   }
   if (sections.includes('time') || typeof state.generatedData.minutes !== 'string') {
     const totalMinutes = Math.max(0, Math.round((stats.listeningTime || 0) / 60));
@@ -2611,6 +2628,7 @@ async function updateMalojaSections(sections, service = 'maloja') {
 function applySnapshotStats(stats, useName = true) {
   state.generatedData.artists = sanitiseRankedArray(stats.artists).slice(0, 5);
   state.generatedData.tracks = sanitiseRankedArray(stats.tracks).slice(0, 5);
+  state.generatedData.albums = sanitiseRankedArray(stats.albums).slice(0, 5);
   state.generatedData.minutes = typeof stats.minutes === 'string' ? stats.minutes : '0';
   state.generatedData.genre = normaliseGenreLabel(stats.genre || 'No genre');
   if (useName && stats.name) {
@@ -2637,6 +2655,7 @@ async function updateCustomSections(sections) {
   }
   state.generatedData.artists = data.artists;
   state.generatedData.tracks = data.tracks;
+  state.generatedData.albums = data.albums || [];
   state.generatedData.minutes = data.minutes;
   state.generatedData.genre = data.genre;
   await loadNamedArtistArt(sections);
