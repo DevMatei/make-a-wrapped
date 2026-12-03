@@ -844,6 +844,7 @@ downloadBtn.addEventListener('click', () => {
   link.download = 'make-a-wrapped.png';
   link.href = canvas.toDataURL('image/png');
   link.click();
+  trackEvent('poster-downloaded', { service: getSelectedService(), template: themeSelect.value });
 });
 
 badgeTypeChips.forEach((chip) => {
@@ -1803,6 +1804,14 @@ async function recordWrappedGenerated() {
   }
 }
 
+function trackEvent(name, data) {
+  try {
+    window.umami?.track(name, data);
+  } catch (error) {
+    // analytics is optional, blockers make it throw
+  }
+}
+
 async function generateWrapped(event) {
   event.preventDefault();
   if (isLoading()) {
@@ -1898,6 +1907,7 @@ async function generateWrapped(event) {
     drawCanvas();
     if (resultsCard) resultsCard.hidden = false;
     await recordWrappedGenerated();
+    trackEvent('wrapped-made', { service: selectedService, template: themeSelect.value });
 
     const baseLabel = selectedService === 'custom'
       ? "done. here's your wrapped."
@@ -1918,6 +1928,7 @@ async function generateWrapped(event) {
     drawCanvas();
     setStatus(formatErrorWithGuidance(error), 'error');
     scrollIntoViewIfNarrow(statusMessage);
+    trackEvent('wrapped-failed', { service: selectedService });
   } finally {
     setLoading(false);
   }
