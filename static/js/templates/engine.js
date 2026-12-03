@@ -399,11 +399,22 @@ function drawElement(ctx, template, element, data) {
     const lineHeight = Number.isFinite(element.lineHeight) ? element.lineHeight : 72;
     const prefix = element.prefix !== false;
     const list = Array.isArray(items) ? items : [];
+    const separator = typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. ';
+    // digits aren't the same width, so line the names up after the widest number
+    const column = prefix && align === 'left'
+      ? Math.max(0, ...list.map((_, index) => ctx.measureText(`${index + 1}${separator}`).width))
+      : 0;
     list.forEach((item, index) => {
       const value = typeof item === 'string' ? item : '';
       let label = value;
+      if (column) {
+        const rowY = y + index * lineHeight;
+        ctx.fillText(`${index + 1}${separator}`.trimEnd(), x, rowY);
+        ctx.fillText(ellipsize(ctx, value, Math.max(0, maxWidth - column)), x + column, rowY);
+        return;
+      }
       if (prefix) {
-        const prefixText = `${index + 1}${typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. '}`;
+        const prefixText = `${index + 1}${separator}`;
         const prefixWidth = ctx.measureText(prefixText).width;
         const availableWidth = Math.max(0, maxWidth - prefixWidth);
         label = `${prefixText}${ellipsize(ctx, value, availableWidth)}`;
