@@ -77,6 +77,7 @@ async function render() {
     data: input.data,
     art: artwork,
     showElements: true,
+    cobrand: input.cobrand,
   });
 
   const output = isSvg
