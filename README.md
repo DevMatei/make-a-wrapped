@@ -180,7 +180,8 @@ everything goes in `.env`. [`.env.example`](./.env.example) has the common ones 
 | --- | --- | --- |
 | `APP_RATE_LIMIT` | `90 per minute` | general per-ip limit |
 | `APP_STATS_RATE_LIMIT` | `45 per minute` | stats and badge endpoints |
-| `APP_IMAGE_RATE_LIMIT` | `15 per minute` | artwork and `POST /api/v1/wrapped` |
+| `APP_IMAGE_RATE_LIMIT` | `15 per minute` | uploads, badges and `POST /api/v1/wrapped` |
+| `APP_ARTWORK_RATE_LIMIT` | `30 per minute` | poster artwork (`/top/img`, `/img/artist`) |
 | `APP_CATALOG_RATE_LIMIT` | `120 per minute` | template catalog api |
 | `APP_PREVIEW_RATE_LIMIT` | `240 per minute` | template preview images |
 | `APP_MAX_TOP_RESULTS` | `15` | |

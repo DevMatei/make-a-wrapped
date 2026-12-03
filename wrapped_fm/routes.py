@@ -38,6 +38,7 @@ from .cache import TTLCache
 from .config import (
     BADGE_SNAPSHOT_TTL_SECONDS,
     CLUSTER_PRIMARY,
+    ARTWORK_RATE_LIMIT,
     IMAGE_RATE_LIMIT,
     NAVIDROME_HEADER_AUTH,
     NAVIDROME_PROXY_RATE_LIMIT,
@@ -982,7 +983,7 @@ def _artwork_response(fetch, range_obj=None) -> Response:
 
 @bp.route("/top/img/<username>")
 @require_turnstile
-@rate_limit(IMAGE_RATE_LIMIT)
+@rate_limit(ARTWORK_RATE_LIMIT)
 def get_top_artist_img(username: str) -> Response:
     service = _resolve_stats_service()
     source = request.args.get("source", "artist").strip().lower() or "artist"
@@ -997,7 +998,7 @@ def get_top_artist_img(username: str) -> Response:
 
 @bp.route("/img/artist")
 @require_turnstile
-@rate_limit(IMAGE_RATE_LIMIT)
+@rate_limit(ARTWORK_RATE_LIMIT)
 def get_artist_img_by_name() -> Response:
     names = [name[:200] for name in request.args.getlist("name") if name.strip()][:3]
     if not names:
