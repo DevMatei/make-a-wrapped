@@ -2,6 +2,8 @@ import { normaliseServerUrl } from './helpers.js';
 import {
   NAVIDROME_SCRABBLE_CONCURRENCY,
   NAVIDROME_SCRABBLE_PAGE_SIZE,
+  NAVIDROME_SONG_CHUNK_SIZE,
+  NAVIDROME_SONG_CONCURRENCY,
 } from './constants.js';
 
 export class NavidromeNativeApi {
@@ -162,26 +164,45 @@ export class NavidromeNativeApi {
     return data && typeof data === 'object' ? data : null;
   }
 
-  async fetchSongs(ids) {
+  async fetchSongs(ids, onProgress = () => {}) {
     const results = new Map();
-    const chunkSize = 200;
+    // ids go in the query string, so keep chunks small enough for proxies with ~4k url limits
+    const chunkSize = NAVIDROME_SONG_CHUNK_SIZE;
     const chunks = [];
     for (let i = 0; i < ids.length; i += chunkSize) {
       chunks.push(ids.slice(i, i + chunkSize));
     }
-    const worker = async (chunk) => {
+    const fetchChunk = async (chunk) => {
       const params = new URLSearchParams();
       for (const id of chunk) {
         params.append('id', id);
       }
-      const rows = await this._requestArray('/api/song', params);
-      for (const row of rows) {
-        if (row && row.id) {
-          results.set(row.id, row);
-        }
+      try {
+        return await this._requestArray('/api/song', params);
+      } catch (error) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return this._requestArray('/api/song', params);
       }
     };
-    await Promise.all(chunks.map(worker));
+    let next = 0;
+    let done = 0;
+    const worker = async () => {
+      while (next < chunks.length) {
+        const chunk = chunks[next];
+        next += 1;
+        const rows = await fetchChunk(chunk);
+        for (const row of rows) {
+          if (row && row.id) {
+            results.set(row.id, row);
+          }
+        }
+        done += chunk.length;
+        onProgress(done, ids.length);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(NAVIDROME_SONG_CONCURRENCY, chunks.length) }, worker),
+    );
     return results;
   }
 }
