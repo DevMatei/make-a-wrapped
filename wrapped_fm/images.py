@@ -35,7 +35,13 @@ from .listenbrainz import (
     get_top_tracks_payload,
     normalise_count,
 )
-from .lastfm import _needs_aggregation, _resolve_lastfm_period, _resolve_provider, get_lastfm_top_artists
+from .lastfm import (
+    _needs_aggregation,
+    _resolve_lastfm_period,
+    _resolve_provider,
+    get_lastfm_top_album_pairs,
+    get_lastfm_top_artists,
+)
 from .musicbrainz import (
     extract_artist_mbid,
     extract_wikidata_qid,
@@ -335,14 +341,18 @@ def _download_lastfm_user_top_album_image(
     if not provider or not provider.api_key or not username:
         return None
     if _needs_aggregation(range_obj):
-        return None
-    period = _resolve_lastfm_period(range_obj)
-    payload = _fetch_lastfm_payload(
-        "user.gettopalbums",
-        extra_params={"user": username, "period": period, "limit": "3"},
-        service=service,
-    )
-    albums = (payload.get("topalbums") or {}).get("album") or []
+        albums = []
+        for artist, album in get_lastfm_top_album_pairs(username, 3, range_obj=range_obj, service=service):
+            info = _fetch_lastfm_payload("album.getinfo", artist_name=artist, extra_params={"album": album}, service=service)
+            if isinstance(info.get("album"), dict):
+                albums.append(info["album"])
+    else:
+        payload = _fetch_lastfm_payload(
+            "user.gettopalbums",
+            extra_params={"user": username, "period": _resolve_lastfm_period(range_obj), "limit": "3"},
+            service=service,
+        )
+        albums = (payload.get("topalbums") or {}).get("album") or []
     for album in albums:
         image_url = _select_lastfm_image(album.get("image") or [])
         if image_url:

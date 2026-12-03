@@ -131,7 +131,7 @@
             "name": "What music services are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Make a Wrapped supports ListenBrainz, Last.fm, Libre.fm, Sonosphere, Navidrome, Maloja, Koito and Rocksky. There is also a Custom source where you type your own top artists, tracks, minutes and genre."
+              "text": "Make a Wrapped supports ListenBrainz, Last.fm, Libre.fm, Sonosphere, Navidrome, Jellyfin, Maloja, Koito and Rocksky. There is also a Custom source where you type your own top artists, tracks, minutes and genre."
             }
           },
           {
@@ -139,7 +139,7 @@
             "name": "How is Make a Wrapped different from Spotify Wrapped?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Spotify Wrapped only works for Spotify and only appears in December. Make a Wrapped works with ListenBrainz, Last.fm, Libre.fm, Sonosphere, Navidrome, Maloja, Koito and Rocksky (or numbers you type in), and you can generate a poster for any month or year at any time."
+              "text": "Spotify Wrapped only works for Spotify and only appears in December. Make a Wrapped works with ListenBrainz, Last.fm, Libre.fm, Sonosphere, Navidrome, Jellyfin, Maloja, Koito and Rocksky (or numbers you type in), and you can generate a poster for any month or year at any time."
             }
           },
           {
@@ -177,7 +177,7 @@
               </div>
             </div>
             <p>
-              a free open source wrapped generator for listenbrainz, last.fm, libre.fm, sonosphere, navidrome, maloja, koito and rocksky. your friends post spotify wrapped every year and you are sitting there with your scrobbles like "i have taste too". now you can prove it, whenever you want, not just in december.
+              a free open source wrapped generator for listenbrainz, last.fm, libre.fm, sonosphere, navidrome, jellyfin, maloja, koito and rocksky. your friends post spotify wrapped every year and you are sitting there with your scrobbles like "i have taste too". now you can prove it, whenever you want, not just in december.
             </p>
             <p class="intro__meta">
               <a class="counter-line" id="counter-line" href="/stats"><span class="counter" id="wrapped-count">0</span> made so far</a> · <a href="/marketplace">templates</a> · <a href="/editor">editor</a> · <a href="https://github.com/DevMatei/make-a-wrapped" target="_blank" rel="noopener noreferrer">github</a> · <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a> · <a class="intro__support" href="https://ko-fi.com/F1F016B4WM" target="_blank" rel="noopener noreferrer">support it ♥</a>
@@ -193,6 +193,7 @@
                 <label class="segmented__opt"><input type="radio" name="service-choice" value="lastfm"><span>last.fm</span></label>
                 <label class="segmented__opt"><input type="radio" name="service-choice" value="librefm"><span>libre.fm <span class="tag">beta</span></span></label>
                 <label class="segmented__opt"><input type="radio" name="service-choice" value="navidrome"><span>navidrome</span></label>
+                <label class="segmented__opt"><input type="radio" name="service-choice" value="jellyfin"><span>jellyfin</span></label>
                 <label class="segmented__opt"><input type="radio" name="service-choice" value="maloja"><span>maloja</span></label>
                 <label class="segmented__opt"><input type="radio" name="service-choice" value="koito"><span>koito</span></label>
                 <label class="segmented__opt"><input type="radio" name="service-choice" value="rocksky"><span>rocksky</span></label>
@@ -263,6 +264,47 @@
               </div>
               <p class="hint" id="navidrome-method-hint">
                 experimental pulls real per-play history through the native api (navidrome 0.64.0+). if it fails, try legacy.
+              </p>
+            </div>
+
+            <div id="jellyfin-fields" class="service-fields" hidden>
+              <div class="field field--wide">
+                <label class="label" for="jellyfin-server">server url</label>
+                <input
+                  id="jellyfin-server"
+                  name="jellyfin-server"
+                  type="url"
+                  placeholder="https://jellyfin.example.com"
+                  autocomplete="url"
+                  inputmode="url"
+                  autocapitalize="off"
+                  spellcheck="false"
+                >
+              </div>
+              <div class="field">
+                <label class="label" for="jellyfin-username">username</label>
+                <input
+                  id="jellyfin-username"
+                  name="jellyfin-username"
+                  type="text"
+                  placeholder="e.g. alice"
+                  autocomplete="username"
+                  autocapitalize="off"
+                  spellcheck="false"
+                >
+              </div>
+              <div class="field">
+                <label class="label" for="jellyfin-password">password</label>
+                <input
+                  id="jellyfin-password"
+                  name="jellyfin-password"
+                  type="password"
+                  placeholder="only used in your browser"
+                  autocomplete="current-password"
+                >
+              </div>
+              <p class="hint">
+                jellyfin only keeps a play count and last played date per song, so a song counts toward this time frame with all its plays if you last played it here. browsers block http servers from an https page, so use an https url.
               </p>
             </div>
 
@@ -502,7 +544,7 @@
     </main>
 
     <footer class="site-footer">
-      <p>not affiliated with spotify, listenbrainz, last.fm, libre.fm, sonosphere, navidrome, maloja, koito, rocksky or musicbrainz. just a fan project. see the <a href="/stats">wrapped stats</a>, <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">join the discord</a>, <a href="https://ko-fi.com/F1F016B4WM" target="_blank" rel="noopener noreferrer">support it on ko-fi</a> or <a href="https://sponsor.devmatei.com/" target="_blank" rel="noopener">advertise here</a>. legal stuff: <a href="mailto:legal@devmatei.com" data-legal-email>legal@devmatei.com</a></p>
+      <p>not affiliated with spotify, listenbrainz, last.fm, libre.fm, sonosphere, navidrome, jellyfin, maloja, koito, rocksky or musicbrainz. just a fan project. see the <a href="/stats">wrapped stats</a>, <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">join the discord</a>, <a href="https://ko-fi.com/F1F016B4WM" target="_blank" rel="noopener noreferrer">support it on ko-fi</a> or <a href="https://sponsor.devmatei.com/" target="_blank" rel="noopener">advertise here</a>. legal stuff: <a href="mailto:legal@devmatei.com" data-legal-email>legal@devmatei.com</a></p>
     </footer>
 
     <img id="artist-img" src="img/black.png" alt="" hidden>

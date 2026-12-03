@@ -86,6 +86,8 @@ LIBREFM_DURATION_LOOKUP_LIMIT = int(os.getenv("LIBREFM_DURATION_LOOKUP_LIMIT", "
 DEFAULT_RATE_LIMIT = os.getenv("APP_RATE_LIMIT", "90 per minute")
 STATS_RATE_LIMIT = os.getenv("APP_STATS_RATE_LIMIT", "45 per minute")
 IMAGE_RATE_LIMIT = os.getenv("APP_IMAGE_RATE_LIMIT", "15 per minute")
+# poster art gets asked for again on every template or range change, so it gets more room
+ARTWORK_RATE_LIMIT = os.getenv("APP_ARTWORK_RATE_LIMIT", "30 per minute")
 CATALOG_RATE_LIMIT = os.getenv("APP_CATALOG_RATE_LIMIT", "120 per minute")
 PREVIEW_RATE_LIMIT = os.getenv("APP_PREVIEW_RATE_LIMIT", "240 per minute")
 RATE_LIMIT_STORAGE = os.getenv("RATE_LIMIT_STORAGE", "memory://")

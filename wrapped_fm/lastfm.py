@@ -12,6 +12,7 @@ from functools import lru_cache
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from flask import abort
+from werkzeug.exceptions import HTTPException
 
 from . import track_lengths
 from .cache import TTLCache
@@ -80,6 +81,7 @@ TAG_LOOKUP_CONCURRENCY = 10
 
 RECENTTRACKS_PAGE_SIZE = 200
 RECENTTRACKS_MAX_PAGES = 6
+CHART_END_BUCKET = 600
 RECENTTRACKS_CONCURRENCY = 5
 RECENTTRACKS_TIMEOUT = 3
 
@@ -94,6 +96,7 @@ class _AggregatedRecent:
     top_artists: List[Tuple[str, int]] = field(default_factory=list)
     top_tracks: List[Tuple[str, str, int]] = field(default_factory=list)  # (track, artist, plays)
     top_albums: List[Tuple[str, int]] = field(default_factory=list)
+    top_album_pairs: List[Tuple[str, str]] = field(default_factory=list)  # (artist, album)
     total_listen_count: int = 0
     reached_limit: bool = False
     failed: bool = False
@@ -250,6 +253,10 @@ def get_lastfm_top_albums(
         aggregated = _aggregate_recent_in_range(username, range_obj, service=service)
         return [name for name, _ in aggregated.top_albums[:limit]]
     return _fetch_top_names(username, "user.gettopalbums", ("topalbums", "album"), limit, range_obj, service=service)
+
+
+def get_lastfm_top_album_pairs(username: str, limit: int, *, range_obj: DateRange, service: Optional[str] = None) -> List[Tuple[str, str]]:
+    return _aggregate_recent_in_range(username, range_obj, service=service).top_album_pairs[:limit]
 
 
 def _default_duration_ms() -> int:
@@ -531,10 +538,93 @@ def _attr_int(attr: Dict, key: str) -> int:
 
 
 def _aggregate_recent_in_range(username: str, range_obj: DateRange, service: Optional[str] = None) -> _AggregatedRecent:
-    cache_key = (username, range_obj.start_ts, range_obj.end_ts, service)
-    return recenttracks_cache.get_or_compute(
-        cache_key, lambda: _aggregate_recent_uncached(username, range_obj, service=service)
+    # ranges ending "now" shift every second, bucket the end so one page load shares the result
+    cache_key = (username, range_obj.start_ts, range_obj.end_ts // CHART_END_BUCKET, service)
+    return recenttracks_cache.get_or_compute(cache_key, lambda: _aggregate_in_range(username, range_obj, service))
+
+
+def _aggregate_in_range(username: str, range_obj: DateRange, service: Optional[str]) -> _AggregatedRecent:
+    if (service or "lastfm") == "lastfm":
+        charted = _aggregate_weekly_charts(username, range_obj)
+        if charted is not None:
+            return charted
+    return _aggregate_recent_uncached(username, range_obj, service=service)
+
+
+def _chart_entries(payload: Dict, root: str, key: str) -> List[Dict]:
+    entries = (payload.get(root) or {}).get(key) if isinstance(payload, dict) else None
+    if isinstance(entries, dict):
+        entries = [entries]
+    return [entry for entry in entries or [] if isinstance(entry, dict)]
+
+
+def _chart_plays(entry: Dict) -> int:
+    try:
+        return int(entry.get("playcount", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _chart_artist(entry: Dict) -> str:
+    artist = entry.get("artist")
+    if isinstance(artist, dict):
+        return (artist.get("#text") or artist.get("name") or "").strip()
+    return ""
+
+
+def _aggregate_weekly_charts(username: str, range_obj: DateRange) -> Optional[_AggregatedRecent]:
+    # the weekly chart methods take any from/to, so one call each covers the whole range
+    window = {
+        "user": username,
+        "from": str(range_obj.start_ts),
+        "to": str(-(-range_obj.end_ts // CHART_END_BUCKET) * CHART_END_BUCKET),
+    }
+    try:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            artists_f = pool.submit(_call_lastfm, "user.getweeklyartistchart", window)
+            tracks_f = pool.submit(_call_lastfm, "user.getweeklytrackchart", window)
+            albums_f = pool.submit(_call_lastfm, "user.getweeklyalbumchart", window)
+            artists = _chart_entries(artists_f.result(), "weeklyartistchart", "artist")
+            tracks = _chart_entries(tracks_f.result(), "weeklytrackchart", "track")
+            albums = _chart_entries(albums_f.result(), "weeklyalbumchart", "album")
+    except HTTPException as exc:
+        if exc.code == 404:
+            raise
+        logger.warning("weekly charts failed for %s, falling back to recent tracks: %s", username, exc)
+        return None
+    except Exception as exc:
+        logger.warning("weekly charts failed for %s, falling back to recent tracks: %s", username, exc)
+        return None
+
+    result = _AggregatedRecent()
+    artist_rows = [((entry.get("name") or "").strip(), _chart_plays(entry)) for entry in artists]
+    result.top_artists = sorted(
+        ((name, plays) for name, plays in artist_rows if name and plays > 0),
+        key=lambda row: row[1],
+        reverse=True,
+    )[:50]
+    track_rows = [
+        ((entry.get("name") or "").strip(), _chart_artist(entry), _chart_plays(entry)) for entry in tracks
+    ]
+    result.top_tracks = sorted(
+        (row for row in track_rows if row[0] and row[1] and row[2] > 0),
+        key=lambda row: row[2],
+        reverse=True,
+    )[:50]
+    album_rows = sorted(
+        (
+            (_chart_artist(entry), (entry.get("name") or "").strip(), _chart_plays(entry))
+            for entry in albums
+        ),
+        key=lambda row: row[2],
+        reverse=True,
     )
+    album_rows = [row for row in album_rows if row[0] and row[1] and row[2] > 0][:50]
+    result.top_albums = [(f"{artist} - {album}", plays) for artist, album, plays in album_rows]
+    result.top_album_pairs = [(artist, album) for artist, album, _ in album_rows]
+    # the track chart stops at 1000 rows but the artist chart is complete, so count from that
+    result.total_listen_count = sum(plays for _, plays in artist_rows if plays > 0)
+    return result
 
 
 def _aggregate_recent_uncached(username: str, range_obj: DateRange, service: Optional[str] = None) -> _AggregatedRecent:
@@ -574,7 +664,7 @@ def _aggregate_recent_uncached(username: str, range_obj: DateRange, service: Opt
             if track_name and artist_name:
                 track_counter[(track_name, artist_name)] += 1
             if album_name and artist_name:
-                album_counter[f"{artist_name} - {album_name}"] += 1
+                album_counter[(artist_name, album_name)] += 1
             count += 1
         return count
 
@@ -619,7 +709,9 @@ def _aggregate_recent_uncached(username: str, range_obj: DateRange, service: Opt
         (track, artist, plays)
         for (track, artist), plays in track_counter.most_common(50)
     ]
-    result.top_albums = album_counter.most_common(50)
+    top_albums = album_counter.most_common(50)
+    result.top_albums = [(f"{artist} - {album}", plays) for (artist, album), plays in top_albums]
+    result.top_album_pairs = [pair for pair, _ in top_albums]
     return result
 
 

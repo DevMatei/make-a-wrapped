@@ -32,6 +32,7 @@ export const SERVICE_LABELS = {
   lastfm: 'Last.fm',
   librefm: 'Libre.fm (beta)',
   navidrome: 'Navidrome',
+  jellyfin: 'Jellyfin',
   maloja: 'Maloja',
   koito: 'Koito',
   rocksky: 'Rocksky',

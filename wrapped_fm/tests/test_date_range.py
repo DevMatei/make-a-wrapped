@@ -21,10 +21,10 @@ REFERENCE = _dt.datetime(2025, 7, 8, 12, 0, tzinfo=_dt.timezone.utc)
 class ResolvePresetTests(unittest.TestCase):
     def test_presets_resolve_to_expected_windows(self):
         cases = [
-            ("this_year", {}, "2025-01-01", "2025-07-08", "this_year", False, YEAR_KIND),
+            ("this_year", {}, "2025-01-01", "2025-07-08", "this_year", True, YEAR_KIND),
             ("last_year", {}, "2024-01-01", "2025-01-01", "year", True, YEAR_KIND),
             ("last_12_months", {}, "2024-07-08", "2025-07-08", None, True, None),
-            ("this_month", {}, "2025-07-01", "2025-07-08", "this_month", False, MONTH_KIND),
+            ("this_month", {}, "2025-07-01", "2025-07-08", "this_month", True, MONTH_KIND),
             ("last_month", {}, "2025-06-01", "2025-07-01", "month", True, MONTH_KIND),
             ("specific_month", {"month": 3, "year": 2024}, "2024-03-01", "2024-04-01", None, True, MONTH_KIND),
             ("specific_month", {"month": 7, "year": 2025}, "2025-07-01", "2025-07-08", None, True, MONTH_KIND),

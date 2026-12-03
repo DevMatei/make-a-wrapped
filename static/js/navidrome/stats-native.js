@@ -23,10 +23,6 @@ function collectArtists(meta) {
   return [{ id: '', name: '' }];
 }
 
-async function fetchSongMetadata(nativeApi, ids) {
-  return nativeApi.fetchSongs(ids);
-}
-
 export async function collectNavidromeStatsNative(nativeApi, progressCallback = () => {}, range = null) {
   const { start: rangeStartMs, end: rangeEndMs } = getRangeWindow(range);
   const startTs = Math.floor(rangeStartMs / 1000);
@@ -55,7 +51,13 @@ export async function collectNavidromeStatsNative(nativeApi, progressCallback = 
 
   const fileIds = [...playCounts.keys()];
   progressCallback(20, `Resolving metadata for ${fileIds.length} tracks`, 'native');
-  const metadata = await fetchSongMetadata(nativeApi, fileIds);
+  const metadata = await nativeApi.fetchSongs(fileIds, (done, total) => {
+    progressCallback(
+      Math.min(85, 20 + (done / Math.max(1, total)) * 65),
+      `Resolved ${done} of ${total} tracks`,
+      'native',
+    );
+  });
 
   const artistPlays = new Map();
   const artistIdToName = new Map();
@@ -63,12 +65,10 @@ export async function collectNavidromeStatsNative(nativeApi, progressCallback = 
   const albumPlayCounts = new Map();
   const topSongs = [];
   let totalSec = 0;
-  let resolved = 0;
 
   for (const fileId of fileIds) {
     const plays = playCounts.get(fileId) || 0;
     const meta = metadata.get(fileId);
-    resolved += 1;
     if (!meta) {
       continue;
     }
@@ -109,13 +109,6 @@ export async function collectNavidromeStatsNative(nativeApi, progressCallback = 
     }
     totalSec += duration * plays;
 
-    if (resolved % 50 === 0 || resolved === fileIds.length) {
-      progressCallback(
-        Math.min(90, 20 + (resolved / Math.max(1, fileIds.length)) * 60),
-        `Resolved ${resolved} of ${fileIds.length} tracks`,
-        'native',
-      );
-    }
   }
 
   progressCallback(92, 'Building final objects', 'wrap');
