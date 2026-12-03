@@ -526,8 +526,12 @@ def _aggregate_listens_uncached(username: str, range_obj: DateRange, service: st
 
 def _format_top_artists(counter: Counter, limit: int) -> List[Dict[str, object]]:
     grouped: Dict[Tuple[str, Optional[str]], Dict[str, object]] = {}
+    # some listens of an artist come without an mbid, fold those into the mbid entry with the same name
+    mbid_by_name = {" ".join(name.casefold().split()): mbid for (name, mbid) in counter if mbid}
     for (name, mbid), count in counter.items():
-        key = ("mbid", mbid) if mbid else ("name", " ".join(name.casefold().split()))
+        folded = " ".join(name.casefold().split())
+        mbid = mbid or mbid_by_name.get(folded)
+        key = ("mbid", mbid) if mbid else ("name", folded)
         entry = grouped.setdefault(key, {"artist_name": name, "artist_mbid": mbid or None, "listen_count": 0})
         entry["listen_count"] = int(entry["listen_count"]) + count
         if count > entry.get("display_count", 0):
