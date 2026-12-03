@@ -350,6 +350,48 @@
               <p class="hint" id="period-specific-hint">only finished months are listed.</p>
             </div>
 
+            <details class="panel" id="skip-panel">
+              <summary>skip list <span class="summary__hint">hide artists or tracks</span></summary>
+              <div class="panel__body">
+                <div class="field">
+                  <label class="label" for="skip-artists">skip artists</label>
+                  <input
+                    id="skip-artists"
+                    name="skip-artists"
+                    type="text"
+                    placeholder="comma separated, e.g. radiohead, drake"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <p class="hint">these artists disappear from your top lists and genre, and their tracks get skipped too.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="skip-tracks">skip tracks</label>
+                  <input
+                    id="skip-tracks"
+                    name="skip-tracks"
+                    type="text"
+                    placeholder="comma separated, e.g. blinding lights"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <p class="hint">single tracks you don't want on the poster.</p>
+                </div>
+                <div class="field">
+                  <label class="label" for="skip-albums">skip albums</label>
+                  <input
+                    id="skip-albums"
+                    name="skip-albums"
+                    type="text"
+                    placeholder="comma separated, e.g. unknown pleasures"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <p class="hint">navidrome only. skipped albums disappear from the album art lookup too.</p>
+                </div>
+              </div>
+            </details>
+
             <div id="turnstile-wrapper" class="form__turnstile" hidden>
               <span class="label" id="turnstile-label">quick check</span>
               <div

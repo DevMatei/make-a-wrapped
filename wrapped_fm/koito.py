@@ -13,8 +13,9 @@ import requests
 from flask import abort
 
 from .cache import TTLCache
-from .config import LISTENBRAINZ_USER_AGENT, MALOJA_ALLOW_PRIVATE
+from .config import LISTENBRAINZ_USER_AGENT, MALOJA_ALLOW_PRIVATE, MAX_TOP_RESULTS
 from .date_range import DateRange
+from .filters import build_exclude_set, normalise_filter_name
 from .maloja import _host_is_public
 from .musicbrainz import lookup_artist_tag, search_artist_mbid
 
@@ -129,14 +130,16 @@ def _top_genre(artists: List[Dict]) -> str:
     return tags.most_common(1)[0][0] if tags else "no genre"
 
 
-def fetch_koito_stats(server: str, range_obj: Optional[DateRange], count: int = 5) -> Dict:
+def fetch_koito_stats(server: str, range_obj: Optional[DateRange], count: int = 5, exclude: Optional[List[str]] = None) -> Dict:
     params = _range_params(range_obj)
-    key = (server, tuple(sorted(params.items())), count)
-    return stats_cache.get_or_compute(key, lambda: _fetch_uncached(server, params, count))
+    key = (server, tuple(sorted(params.items())), count, tuple(exclude or ()))
+    return stats_cache.get_or_compute(key, lambda: _fetch_uncached(server, params, count, exclude))
 
 
-def _fetch_uncached(server: str, params: Dict[str, str], count: int) -> Dict:
-    top_params = {**params, "limit": str(count)}
+def _fetch_uncached(server: str, params: Dict[str, str], count: int, exclude: Optional[List[str]] = None) -> Dict:
+    # over-fetch so the client still gets `count` entries after skipping excluded artists
+    fetch_limit = max(count, MAX_TOP_RESULTS) if exclude else count
+    top_params = {**params, "limit": str(fetch_limit)}
     with ThreadPoolExecutor(max_workers=3) as pool:
         artists_future = pool.submit(_get, server, "top/artists", top_params)
         tracks_future = pool.submit(_get, server, "top/tracks", top_params)
@@ -147,6 +150,13 @@ def _fetch_uncached(server: str, params: Dict[str, str], count: int) -> Dict:
             stats = stats_future.result()
         except Exception:
             stats = {}
+
+    blocked = build_exclude_set(exclude)
+    if blocked:
+        artist_rows = [
+            row for row in artist_rows
+            if normalise_filter_name(str(row.get("name") or "")) not in blocked
+        ]
 
     minutes = stats.get("minutes_listened")
     if not isinstance(minutes, int) or minutes < 0:

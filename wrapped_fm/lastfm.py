@@ -24,9 +24,11 @@ from .config import (
     LIBREFM_API,
     LIBREFM_API_KEY,
     LIBREFM_DURATION_LOOKUP_LIMIT,
+    MAX_TOP_RESULTS,
     POPULAR_GENRES,
 )
 from .date_range import DateRange
+from .filters import build_exclude_set, normalise_filter_name
 from .http import (
     _pace,
     deezer_session,
@@ -250,6 +252,41 @@ def get_lastfm_top_albums(
         aggregated = _aggregate_recent_in_range(username, range_obj, service=service)
         return [name for name, _ in aggregated.top_albums[:limit]]
     return _fetch_top_names(username, "user.gettopalbums", ("topalbums", "album"), limit, range_obj, service=service)
+
+
+def get_lastfm_top_track_entries(
+    username: str,
+    limit: int,
+    *,
+    range_obj: Optional[DateRange] = None,
+    service: Optional[str] = None,
+) -> List[Tuple[str, str]]:
+    """Top tracks as (track, artist) pairs so clients can filter by artist."""
+    if _needs_aggregation(range_obj):
+        aggregated = _aggregate_recent_in_range(username, range_obj, service=service)
+        return [(track, artist) for track, artist, _plays in aggregated.top_tracks[:limit]]
+    payload = _call_lastfm(
+        "user.gettoptracks",
+        {
+            "user": username,
+            "period": _resolve_lastfm_period(range_obj),
+            "limit": str(limit),
+        },
+        service=service,
+    )
+    tracks = (payload.get("toptracks") or {}).get("track") or []
+    if isinstance(tracks, dict):
+        tracks = [tracks]
+    entries: List[Tuple[str, str]] = []
+    for entry in tracks[:limit]:
+        if not isinstance(entry, dict):
+            continue
+        track_name = entry.get("name")
+        artist_info = entry.get("artist") or {}
+        artist_name = artist_info.get("name") if isinstance(artist_info, dict) else None
+        if isinstance(track_name, str) and track_name.strip() and isinstance(artist_name, str) and artist_name.strip():
+            entries.append((track_name.strip(), artist_name.strip()))
+    return entries[:limit]
 
 
 def _default_duration_ms() -> int:
@@ -676,8 +713,13 @@ def get_lastfm_top_genre(
     *,
     range_obj: Optional[DateRange] = None,
     service: Optional[str] = None,
+    exclude: Optional[Iterable[str]] = None,
 ) -> str:
-    artists = get_lastfm_top_artists(username, GENRE_ARTIST_SAMPLE, range_obj=range_obj, service=service)
+    artists = get_lastfm_top_artists(username, MAX_TOP_RESULTS, range_obj=range_obj, service=service)
+    blocked = build_exclude_set(exclude)
+    if blocked:
+        artists = [name for name in artists if normalise_filter_name(name) not in blocked]
+    artists = artists[:GENRE_ARTIST_SAMPLE]
     if not artists:
         return "No genre"
     workers = min(TAG_LOOKUP_CONCURRENCY, len(artists))

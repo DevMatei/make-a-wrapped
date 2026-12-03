@@ -1,3 +1,5 @@
+import { createSkipMatcher } from '../utils.js';
+
 function getRangeWindow(range) {
   if (!range || !Number.isFinite(range.startTs) || !Number.isFinite(range.endTs)) {
     const year = new Date().getUTCFullYear();
@@ -27,7 +29,8 @@ async function fetchSongMetadata(nativeApi, ids) {
   return nativeApi.fetchSongs(ids);
 }
 
-export async function collectNavidromeStatsNative(nativeApi, progressCallback = () => {}, range = null) {
+export async function collectNavidromeStatsNative(nativeApi, progressCallback = () => {}, range = null, filters = null) {
+  const skip = createSkipMatcher(filters);
   const { start: rangeStartMs, end: rangeEndMs } = getRangeWindow(range);
   const startTs = Math.floor(rangeStartMs / 1000);
   const endTs = Math.floor(rangeEndMs / 1000);
@@ -76,8 +79,17 @@ export async function collectNavidromeStatsNative(nativeApi, progressCallback = 
     const genre = (meta.genre || '').trim();
     const albumId = meta.albumId || null;
     const coverArtId = albumId || null;
+    const trackArtists = collectArtists(meta);
 
-    for (const artist of collectArtists(meta)) {
+    if (skip && (
+      skip.matchesTrack(meta.title)
+      || skip.matchesAlbum(meta.album)
+      || trackArtists.some((artist) => skip.matchesArtist(artist.name))
+    )) {
+      continue;
+    }
+
+    for (const artist of trackArtists) {
       const key = artist.id || artist.name;
       const label = artist.name || 'Unknown artist';
       if (!key) {

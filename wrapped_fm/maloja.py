@@ -18,6 +18,7 @@ from flask import abort
 from .cache import TTLCache
 from .config import AVERAGE_TRACK_LENGTH_MINUTES, LISTENBRAINZ_USER_AGENT, MALOJA_ALLOW_PRIVATE
 from .date_range import DateRange
+from .filters import build_exclude_set, normalise_filter_name
 from .musicbrainz import lookup_artist_tag, search_artist_mbid
 
 
@@ -183,13 +184,13 @@ def summarise(artist_rows: List[Dict], track_rows: List[Dict], total: Optional[i
     }
 
 
-def fetch_maloja_stats(server: str, range_obj: Optional[DateRange], count: int = 5) -> Dict:
+def fetch_maloja_stats(server: str, range_obj: Optional[DateRange], count: int = 5, exclude: Optional[List[str]] = None) -> Dict:
     params = _range_params(range_obj)
-    key = (server, tuple(sorted(params.items())), count)
-    return stats_cache.get_or_compute(key, lambda: _fetch_uncached(server, params, count))
+    key = (server, tuple(sorted(params.items())), count, tuple(exclude or ()))
+    return stats_cache.get_or_compute(key, lambda: _fetch_uncached(server, params, count, exclude))
 
 
-def _fetch_uncached(server: str, params: Dict[str, str], count: int) -> Dict:
+def _fetch_uncached(server: str, params: Dict[str, str], count: int, exclude: Optional[List[str]] = None) -> Dict:
     with ThreadPoolExecutor(max_workers=4) as pool:
         info_future = pool.submit(_get, server, "serverinfo")
         artists_future = pool.submit(_get, server, "charts/artists", params)
@@ -205,6 +206,13 @@ def _fetch_uncached(server: str, params: Dict[str, str], count: int) -> Dict:
             total = total_future.result().get("amount")
         except Exception:
             total = None
+
+    blocked = build_exclude_set(exclude)
+    if blocked:
+        artist_rows = [
+            row for row in artist_rows
+            if normalise_filter_name(str(row.get("artist") or "")) not in blocked
+        ]
 
     result = summarise(artist_rows, track_rows, total, count)
     all_artists = [str(row.get("artist")) for row in artist_rows if row.get("artist")]

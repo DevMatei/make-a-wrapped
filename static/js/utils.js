@@ -93,6 +93,36 @@ export function ensureMinutesLabel(value) {
   return trimmed;
 }
 
+export function normaliseFilterName(value) {
+  return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+export function createSkipMatcher(filters) {
+  const toSet = (value) => new Set((Array.isArray(value) ? value : [])
+    .map(normaliseFilterName)
+    .filter(Boolean));
+  const artists = toSet(filters?.artists);
+  const tracks = toSet(filters?.tracks);
+  const albums = toSet(filters?.albums);
+  if (!artists.size && !tracks.size && !albums.size) {
+    return null;
+  }
+  return {
+    artists,
+    tracks,
+    albums,
+    matchesArtist(name) {
+      return Boolean(name) && artists.has(normaliseFilterName(name));
+    },
+    matchesTrack(name) {
+      return Boolean(name) && tracks.has(normaliseFilterName(name));
+    },
+    matchesAlbum(name) {
+      return Boolean(name) && albums.has(normaliseFilterName(name));
+    },
+  };
+}
+
 export function loadImage(img, src) {
   return new Promise((resolve) => {
     const cleanup = () => {

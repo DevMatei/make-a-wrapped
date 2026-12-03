@@ -12,8 +12,9 @@ from typing import Dict, List, Optional
 from flask import abort
 
 from .cache import TTLCache
-from .config import AVERAGE_TRACK_LENGTH_MINUTES, ROCKSKY_API
+from .config import AVERAGE_TRACK_LENGTH_MINUTES, MAX_TOP_RESULTS, ROCKSKY_API
 from .date_range import DateRange
+from .filters import build_exclude_set, normalise_filter_name
 from .http import listenbrainz_session, request_with_handling
 from .musicbrainz import lookup_artist_tag, search_artist_mbid
 
@@ -107,20 +108,26 @@ def _top_genre(artists: List[Dict]) -> str:
     return tags.most_common(1)[0][0] if tags else "no genre"
 
 
-def fetch_rocksky_stats(handle: str, range_obj: Optional[DateRange], count: int = 5) -> Dict:
+def fetch_rocksky_stats(handle: str, range_obj: Optional[DateRange], count: int = 5, exclude: Optional[List[str]] = None) -> Dict:
     params = _range_params(range_obj)
-    key = (handle, tuple(sorted(params.items())), count)
-    return stats_cache.get_or_compute(key, lambda: _fetch_uncached(handle, range_obj, params, count))
+    key = (handle, tuple(sorted(params.items())), count, tuple(exclude or ()))
+    return stats_cache.get_or_compute(key, lambda: _fetch_uncached(handle, range_obj, params, count, exclude))
 
 
-def _fetch_uncached(handle: str, range_obj: Optional[DateRange], params: Dict[str, str], count: int) -> Dict:
+def _fetch_uncached(handle: str, range_obj: Optional[DateRange], params: Dict[str, str], count: int, exclude: Optional[List[str]] = None) -> Dict:
+    # over-fetch so the client still gets `count` entries after skipping excluded artists
+    artist_limit = max(count, MAX_TOP_RESULTS) if exclude else count
     with ThreadPoolExecutor(max_workers=3) as pool:
-        artists_future = pool.submit(_get, "app.rocksky.actor.getActorArtists", {"did": handle, "limit": str(count), **params})
+        artists_future = pool.submit(_get, "app.rocksky.actor.getActorArtists", {"did": handle, "limit": str(artist_limit), **params})
         songs_future = pool.submit(_get, "app.rocksky.actor.getActorSongs", {"did": handle, "limit": str(DURATION_SAMPLE), **params})
         total_future = pool.submit(_scrobble_count, handle, range_obj)
         artists = [a for a in artists_future.result().get("artists") or [] if isinstance(a, dict)]
         songs = [s for s in songs_future.result().get("tracks") or [] if isinstance(s, dict)]
         total = total_future.result()
+
+    blocked = build_exclude_set(exclude)
+    if blocked:
+        artists = [a for a in artists if normalise_filter_name(str(a.get("name") or "")) not in blocked]
 
     known_ms = 0
     known_plays = 0

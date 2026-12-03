@@ -6,6 +6,7 @@ import {
   ARTWORK_TOKEN_EXPIRY_KEY,
   ARTWORK_SOURCE_KEY,
   ARTWORK_OVERRIDE_KEY,
+  SKIP_FILTERS_KEY,
   BACKGROUND_SOURCES,
   BADGE_SECRET_KEY,
   TURNSTILE_TOKEN_KEY,
@@ -28,6 +29,7 @@ import {
   ensureMinutesLabel,
   loadImage,
   readFileAsDataUrl,
+  createSkipMatcher,
 } from './utils.js';
 import {
   readLocal,
@@ -98,6 +100,9 @@ const customArtistsInput = document.getElementById('custom-artists');
 const customTracksInput = document.getElementById('custom-tracks');
 const customMinutesInput = document.getElementById('custom-minutes');
 const customGenreInput = document.getElementById('custom-genre');
+const skipArtistsInput = document.getElementById('skip-artists');
+const skipTracksInput = document.getElementById('skip-tracks');
+const skipAlbumsInput = document.getElementById('skip-albums');
 const wrappedCountEl = document.getElementById('wrapped-count');
 const wrappedCountSinceEl = document.getElementById('wrapped-count-since');
 let turnstileWidgetId = null;
@@ -668,6 +673,7 @@ const state = {
   navidromeStats: null,
   malojaServer: null,
   customData: null,
+  skipFilters: { artists: [], tracks: [], albums: [] },
   sectionWarnings: [],
   imageWarningMessage: '',
   periodDescriptor: null,
@@ -702,6 +708,96 @@ handleServiceChange(serviceSelector.getValue());
     input.addEventListener('input', () => clearInvalid(input));
   }
 });
+
+function readSkipInput(input) {
+  if (!input) {
+    return [];
+  }
+  return input.value
+    .split(',')
+    .map((name) => name.replace(/\s+/g, ' ').trim().slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 25);
+}
+
+function persistSkipFilters() {
+  state.skipFilters = {
+    artists: readSkipInput(skipArtistsInput),
+    tracks: readSkipInput(skipTracksInput),
+    albums: readSkipInput(skipAlbumsInput),
+  };
+  writeLocal(SKIP_FILTERS_KEY, JSON.stringify(state.skipFilters));
+}
+
+function getSkipMatcher() {
+  return createSkipMatcher(state.skipFilters);
+}
+
+function appendExcludeParams(url) {
+  const matcher = getSkipMatcher();
+  if (!matcher || !matcher.artists.size) {
+    return url;
+  }
+  const params = new URLSearchParams();
+  matcher.artists.forEach((name) => params.append('exclude', name));
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}${params.toString()}`;
+}
+
+function filterRankedEntries(names, trackArtists) {
+  const matcher = getSkipMatcher();
+  if (!matcher || !Array.isArray(names)) {
+    return Array.isArray(names) ? names : [];
+  }
+  const filtered = [];
+  names.forEach((name, index) => {
+    const artist = Array.isArray(trackArtists) ? trackArtists[index] || '' : '';
+    if (matcher.matchesTrack(name) || matcher.matchesArtist(artist)) {
+      return;
+    }
+    filtered.push(name);
+  });
+  return filtered;
+}
+
+if (skipArtistsInput) {
+  skipArtistsInput.addEventListener('input', persistSkipFilters);
+}
+if (skipTracksInput) {
+  skipTracksInput.addEventListener('input', persistSkipFilters);
+}
+if (skipAlbumsInput) {
+  skipAlbumsInput.addEventListener('input', persistSkipFilters);
+}
+(function loadSkipFilters() {
+  const raw = readLocal(SKIP_FILTERS_KEY);
+  if (!raw) {
+    return;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const readList = (value) => (Array.isArray(value) ? value
+      .map((name) => String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80))
+      .filter(Boolean)
+      .slice(0, 25) : []);
+    state.skipFilters = {
+      artists: readList(parsed.artists),
+      tracks: readList(parsed.tracks),
+      albums: readList(parsed.albums),
+    };
+  } catch (error) {
+    state.skipFilters = { artists: [], tracks: [], albums: [] };
+  }
+  if (skipArtistsInput && state.skipFilters.artists.length) {
+    skipArtistsInput.value = state.skipFilters.artists.join(', ');
+  }
+  if (skipTracksInput && state.skipFilters.tracks.length) {
+    skipTracksInput.value = state.skipFilters.tracks.join(', ');
+  }
+  if (skipAlbumsInput && state.skipFilters.albums.length) {
+    skipAlbumsInput.value = state.skipFilters.albums.join(', ');
+  }
+})();
 
 const periodSelector = createPeriodSelector({
   descriptor: state.periodDescriptor || null,
@@ -2236,14 +2332,24 @@ async function updateListenBrainzSections(username, sections) {
     queue.push({
       section: 'Top artists',
       run: async () => {
-        const url = `/top/artists/${encodeURIComponent(username)}/5`;
+        const matcher = getSkipMatcher();
+        const fetchCount = matcher ? 15 : 5;
+        const url = `/top/artists/${encodeURIComponent(username)}/${fetchCount}`;
         const payload = await fetchJson(url);
         const periodMeta = payload && payload.period;
-        let artists = sanitiseRankedArray(payload && (payload.artists || payload)).slice(0, 5);
+        let artists = sanitiseRankedArray(payload && (payload.artists || payload));
+        if (matcher) {
+          artists = artists.filter((name) => !matcher.matchesArtist(name));
+        }
+        artists = artists.slice(0, 5);
         let usedFallback = false;
         if (customRange && artists.length < LOW_DATA_MIN_ARTISTS) {
           const fallbackPayload = await fetchJson(buildFallbackRequestUrl(url));
-          artists = sanitiseRankedArray(fallbackPayload && (fallbackPayload.artists || fallbackPayload)).slice(0, 5);
+          let fallbackArtists = sanitiseRankedArray(fallbackPayload && (fallbackPayload.artists || fallbackPayload));
+          if (matcher) {
+            fallbackArtists = fallbackArtists.filter((name) => !matcher.matchesArtist(name));
+          }
+          artists = fallbackArtists.slice(0, 5);
           usedFallback = Boolean(artists.length);
         }
         state.generatedData.artists = artists;
@@ -2258,14 +2364,24 @@ async function updateListenBrainzSections(username, sections) {
     queue.push({
       section: 'Top tracks',
       run: async () => {
-        const url = `/top/tracks/${encodeURIComponent(username)}/5`;
+        const matcher = getSkipMatcher();
+        const fetchCount = matcher ? 15 : 5;
+        const url = `/top/tracks/${encodeURIComponent(username)}/${fetchCount}`;
         const payload = await fetchJson(url);
         const periodMeta = payload && payload.period;
-        let tracks = sanitiseRankedArray(payload && (payload.tracks || payload)).slice(0, 5);
+        let tracks = sanitiseRankedArray(payload && (payload.tracks || payload));
+        if (matcher) {
+          tracks = filterRankedEntries(tracks, payload && payload.track_artists);
+        }
+        tracks = tracks.slice(0, 5);
         let usedFallback = false;
         if (customRange && tracks.length < LOW_DATA_MIN_TRACKS) {
           const fallbackPayload = await fetchJson(buildFallbackRequestUrl(url));
-          tracks = sanitiseRankedArray(fallbackPayload && (fallbackPayload.tracks || fallbackPayload)).slice(0, 5);
+          let fallbackTracks = sanitiseRankedArray(fallbackPayload && (fallbackPayload.tracks || fallbackPayload));
+          if (matcher) {
+            fallbackTracks = filterRankedEntries(fallbackTracks, fallbackPayload && fallbackPayload.track_artists);
+          }
+          tracks = fallbackTracks.slice(0, 5);
           usedFallback = Boolean(tracks.length);
         }
         state.generatedData.tracks = tracks;
@@ -2325,7 +2441,7 @@ async function updateListenBrainzSections(username, sections) {
     queue.push({
       section: 'Top genre',
       run: async () => {
-        const url = `/top/genre/user/${encodeURIComponent(username)}`;
+        const url = appendExcludeParams(`/top/genre/user/${encodeURIComponent(username)}`);
         const fetcher = async () => {
           const response = await turnstileFetch(url, { cache: 'no-store' });
           if (!response.ok) {
@@ -2447,7 +2563,7 @@ async function updateNavidromeSections(sections) {
       const pct = Number.isFinite(percent) ? `${Math.round(percent)}%` : '';
       const prefix = step ? `${step}: ` : '';
       setStatus(`${prefix}${message} ${pct}`.trim().toLowerCase());
-    }, state.activeRange);
+    }, state.activeRange, state.skipFilters);
   }
   const stats = state.navidromeStats;
   if (!stats) {
@@ -2509,14 +2625,18 @@ async function updateMalojaSections(sections, service = 'maloja') {
   if (sections.some((section) => section !== 'image') || !Array.isArray(state.generatedData.artists)) {
     setStatus(`asking your ${service} server for charts...`);
     const params = new URLSearchParams({ server: state.malojaServer });
-    applySnapshotStats(await fetchJson(buildRequestUrl(`/api/${service}/stats?${params.toString()}`)));
+    if (getSkipMatcher()) {
+      params.set('count', '15');
+    }
+    const url = appendExcludeParams(`/api/${service}/stats?${params.toString()}`);
+    applySnapshotStats(await fetchJson(buildRequestUrl(url)));
   }
   await loadNamedArtistArt(sections);
 }
 
 function applySnapshotStats(stats, useName = true) {
-  state.generatedData.artists = sanitiseRankedArray(stats.artists).slice(0, 5);
-  state.generatedData.tracks = sanitiseRankedArray(stats.tracks).slice(0, 5);
+  state.generatedData.artists = filterRankedEntries(sanitiseRankedArray(stats.artists)).slice(0, 5);
+  state.generatedData.tracks = filterRankedEntries(sanitiseRankedArray(stats.tracks), stats.track_artists).slice(0, 5);
   state.generatedData.minutes = typeof stats.minutes === 'string' ? stats.minutes : '0';
   state.generatedData.genre = normaliseGenreLabel(stats.genre || 'No genre');
   if (useName && stats.name) {
@@ -2531,7 +2651,11 @@ async function updateRockskySections(username, sections) {
   if (sections.some((section) => section !== 'image') || !Array.isArray(state.generatedData.artists)) {
     setStatus('asking rocksky for your charts...');
     const params = new URLSearchParams({ username });
-    applySnapshotStats(await fetchJson(buildRequestUrl(`/api/rocksky/stats?${params.toString()}`)), false);
+    if (getSkipMatcher()) {
+      params.set('count', '15');
+    }
+    const url = appendExcludeParams(`/api/rocksky/stats?${params.toString()}`);
+    applySnapshotStats(await fetchJson(buildRequestUrl(url)), false);
   }
   await loadNamedArtistArt(sections);
 }
@@ -2541,8 +2665,13 @@ async function updateCustomSections(sections) {
   if (!data) {
     throw new Error('fill in your stats first.');
   }
-  state.generatedData.artists = data.artists;
-  state.generatedData.tracks = data.tracks;
+  const matcher = getSkipMatcher();
+  state.generatedData.artists = matcher
+    ? data.artists.filter((name) => !matcher.matchesArtist(name))
+    : data.artists;
+  state.generatedData.tracks = matcher
+    ? data.tracks.filter((name) => !matcher.matchesTrack(name))
+    : data.tracks;
   state.generatedData.minutes = data.minutes;
   state.generatedData.genre = data.genre;
   await loadNamedArtistArt(sections);

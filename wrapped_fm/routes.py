@@ -82,6 +82,7 @@ from .lastfm import (
     get_lastfm_top_albums,
     get_lastfm_top_artists,
     get_lastfm_top_genre,
+    get_lastfm_top_track_entries,
     get_lastfm_top_tracks,
 )
 from . import cluster, metrics
@@ -145,6 +146,26 @@ def _range_metadata(range_obj) -> dict:
     }
 
 
+def _parse_exclude_param() -> list:
+    values: list = []
+    for chunk in request.args.getlist("exclude"):
+        for name in chunk.split(","):
+            name = name.strip()
+            if name:
+                values.append(name[:200])
+    return values[:50]
+
+
+def _resolve_stats_count() -> int:
+    raw = (request.args.get("count") or "").strip()
+    if not raw:
+        return 5
+    try:
+        return clamp_top_number(int(raw))
+    except ValueError:
+        return 5
+
+
 def _set_period_header(response, range_obj) -> None:
     try:
         response.headers["X-Period"] = json.dumps(_range_metadata(range_obj))
@@ -192,9 +213,9 @@ def _safe_lb_minutes(username: str, range_obj, service: str = "listenbrainz"):
         return "0", True
 
 
-def _safe_lb_genre(username: str, range_obj, service: str = "listenbrainz"):
+def _safe_lb_genre(username: str, range_obj, service: str = "listenbrainz", exclude=None):
     try:
-        return get_top_genre(username, range_obj=range_obj, service=service), False
+        return get_top_genre(username, range_obj=range_obj, service=service, exclude=exclude), False
     except Exception as exc:
         if user_missing(username, service):
             raise
@@ -218,6 +239,14 @@ def _safe_lastfm_tracks(username: str, number: int, range_obj, service: str = "l
         return [], True
 
 
+def _safe_lastfm_track_entries(username: str, number: int, range_obj, service: str = "lastfm"):
+    try:
+        return get_lastfm_top_track_entries(username, number, range_obj=range_obj, service=service), False
+    except Exception as exc:
+        logger.warning("music service tracks failed for %s: %s", username, exc)
+        return [], True
+
+
 def _safe_lastfm_albums(username: str, number: int, range_obj, service: str = "lastfm"):
     try:
         return get_lastfm_top_albums(username, number, range_obj=range_obj, service=service), False
@@ -234,9 +263,9 @@ def _safe_lastfm_minutes(username: str, range_obj, service: str = "lastfm"):
         return "0", True
 
 
-def _safe_lastfm_genre(username: str, range_obj, service: str = "lastfm"):
+def _safe_lastfm_genre(username: str, range_obj, service: str = "lastfm", exclude=None):
     try:
-        return get_lastfm_top_genre(username, range_obj=range_obj, service=service), False
+        return get_lastfm_top_genre(username, range_obj=range_obj, service=service, exclude=exclude), False
     except Exception as exc:
         logger.warning("music service genre failed for %s: %s", username, exc)
         return "No genre", True
@@ -867,11 +896,14 @@ def get_top_tracks(username: str, number: int):
     service = _resolve_stats_service()
     range_obj = _resolve_date_range()
     if _is_lastfm_family(service):
-        names, _ = _safe_lastfm_tracks(username, number, range_obj, service=service)
+        entries, _ = _safe_lastfm_track_entries(username, number, range_obj, service=service)
+        names = [track for track, _artist in entries]
+        track_artists = [artist for _track, artist in entries]
     else:
         tracks, _ = _safe_lb_tracks(username, number, range_obj, service=service)
         names = [track.get("track_name", "Unknown track") for track in tracks]
-    response = jsonify({"tracks": names, "period": _range_metadata(range_obj)})
+        track_artists = [track.get("artist_name", "") for track in tracks]
+    response = jsonify({"tracks": names, "track_artists": track_artists, "period": _range_metadata(range_obj)})
     _set_period_header(response, range_obj)
     return response
 
@@ -914,10 +946,11 @@ def get_listen_time(username: str) -> str:
 def get_top_genre_user(username: str) -> str:
     service = _resolve_stats_service()
     range_obj = _resolve_date_range()
+    exclude = _parse_exclude_param()
     if _is_lastfm_family(service):
-        genre, _ = _safe_lastfm_genre(username, range_obj, service=service)
+        genre, _ = _safe_lastfm_genre(username, range_obj, service=service, exclude=exclude)
     else:
-        genre, _ = _safe_lb_genre(username, range_obj, service=service)
+        genre, _ = _safe_lb_genre(username, range_obj, service=service, exclude=exclude)
     response = current_app.response_class(genre, mimetype="text/plain")
     _set_period_header(response, range_obj)
     return response
@@ -1000,7 +1033,7 @@ def get_artist_img_by_name() -> Response:
 def get_maloja_stats() -> Response:
     server = normalise_maloja_url(request.args.get("server"))
     range_obj = _resolve_date_range()
-    stats = fetch_maloja_stats(server, range_obj)
+    stats = fetch_maloja_stats(server, range_obj, count=_resolve_stats_count(), exclude=_parse_exclude_param())
     response = jsonify({**stats, "period": _range_metadata(range_obj)})
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -1012,7 +1045,7 @@ def get_maloja_stats() -> Response:
 def get_koito_stats() -> Response:
     server = normalise_koito_url(request.args.get("server"))
     range_obj = _resolve_date_range()
-    stats = fetch_koito_stats(server, range_obj)
+    stats = fetch_koito_stats(server, range_obj, count=_resolve_stats_count(), exclude=_parse_exclude_param())
     response = jsonify({**stats, "period": _range_metadata(range_obj)})
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -1024,7 +1057,7 @@ def get_koito_stats() -> Response:
 def get_rocksky_stats() -> Response:
     handle = normalise_rocksky_handle(request.args.get("username"))
     range_obj = _resolve_date_range()
-    stats = fetch_rocksky_stats(handle, range_obj)
+    stats = fetch_rocksky_stats(handle, range_obj, count=_resolve_stats_count(), exclude=_parse_exclude_param())
     response = jsonify({**stats, "period": _range_metadata(range_obj)})
     response.headers["Cache-Control"] = "no-store"
     return response

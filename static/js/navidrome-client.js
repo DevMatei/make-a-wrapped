@@ -20,10 +20,10 @@ export class NavidromeClient {
     return this.api.fetchCoverArt(id);
   }
 
-  async stats(progressCallback = () => {}, range = null) {
+  async stats(progressCallback = () => {}, range = null, filters = null) {
     if (this.method === 'experimental') {
-      return collectNavidromeStatsNative(this.nativeApi, progressCallback, range);
+      return collectNavidromeStatsNative(this.nativeApi, progressCallback, range, filters);
     }
-    return collectNavidromeStats(this.api, progressCallback, range);
+    return collectNavidromeStats(this.api, progressCallback, range, filters);
   }
 }

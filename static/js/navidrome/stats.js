@@ -2,6 +2,7 @@ import {
   NAVIDROME_SONG_PAGE_SIZE,
   NAVIDROME_CONCURRENT_REQUESTS,
 } from './constants.js';
+import { createSkipMatcher } from '../utils.js';
 
 function getCurrentYearRange(referenceDate = new Date()) {
   const year = referenceDate.getUTCFullYear();
@@ -57,7 +58,8 @@ async function fetchSongsBatch(api, offset, size) {
   return payload?.searchResult3?.song || [];
 }
 
-export async function collectNavidromeStats(api, progressCallback = () => {}, range = null) {
+export async function collectNavidromeStats(api, progressCallback = () => {}, range = null, filters = null) {
+  const skip = createSkipMatcher(filters);
   const artistPlays = new Map();
   const artistIdToName = new Map();
   const genrePlayCounts = Object.create(null);
@@ -91,6 +93,14 @@ export async function collectNavidromeStats(api, progressCallback = () => {}, ra
     const artistsArr = Array.isArray(song.artists) && song.artists.length
       ? song.artists
       : [{ id: song.artistId || '', name: artistName }];
+
+    if (skip && (
+      skip.matchesTrack(song.title)
+      || skip.matchesAlbum(song.album)
+      || artistsArr.some((entry) => skip.matchesArtist(entry.name))
+    )) {
+      return;
+    }
 
     artistsArr.forEach((entry) => {
       const artistKey = entry.id || entry.name || artistName;

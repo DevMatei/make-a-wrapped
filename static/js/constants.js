@@ -44,6 +44,7 @@ export const ARTWORK_TOKEN_KEY = 'wrappedArtworkToken';
 export const ARTWORK_TOKEN_EXPIRY_KEY = 'wrappedArtworkTokenExpiry';
 export const ARTWORK_SOURCE_KEY = 'wrappedArtworkSource';
 export const ARTWORK_OVERRIDE_KEY = 'wrappedArtworkOverride';
+export const SKIP_FILTERS_KEY = 'wrappedSkipFilters';
 export const BADGE_SECRET_KEY = 'wrappedBadgeSecret';
 export const TURNSTILE_TOKEN_KEY = 'wrappedTurnstileToken';
 export const TURNSTILE_TOKEN_EXPIRY_KEY = 'wrappedTurnstileTokenExpiry';
