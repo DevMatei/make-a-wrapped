@@ -3,15 +3,27 @@ const PERIOD_PRESET_VALUES = new Set([
   'this_year',
   'last_year',
   'last_12_months',
+  'last_6_months',
   'this_month',
   'last_month',
   'specific_month',
   'specific_year',
+  'custom',
   'all_time',
 ]);
 
 const SPECIFIC_MONTH_VALUE = 'specific_month';
 const SPECIFIC_YEAR_VALUE = 'specific_year';
+const CUSTOM_VALUE = 'custom';
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function startOfYearIso() {
+  return `${new Date().getUTCFullYear()}-01-01`;
+}
 
 function clone(value) {
   if (typeof structuredClone === 'function') {
@@ -79,12 +91,26 @@ function buildQueryString(selection) {
   if ((selection.preset === SPECIFIC_MONTH_VALUE || selection.preset === SPECIFIC_YEAR_VALUE) && selection.year) {
     params.set('year', String(selection.year));
   }
+  if (selection.preset === CUSTOM_VALUE && selection.start && selection.end) {
+    params.set('start', selection.start);
+    params.set('end', selection.end);
+  }
   return params.toString();
 }
 
 function validateSelection(selection, descriptor) {
   if (!selection || !PERIOD_PRESET_VALUES.has(selection.preset)) {
     return defaultFromDescriptor(descriptor);
+  }
+  if (selection.preset === CUSTOM_VALUE) {
+    const today = todayIso();
+    let start = DAY_RE.test(selection.start || '') ? selection.start : startOfYearIso();
+    let end = DAY_RE.test(selection.end || '') ? selection.end : today;
+    if (start < '1970-01-01') start = '1970-01-01';
+    if (end > today) end = today;
+    if (start > today) start = today;
+    if (start > end) end = start;
+    return { preset: CUSTOM_VALUE, month: null, year: null, start, end };
   }
   if (selection.preset === SPECIFIC_YEAR_VALUE) {
     const year = Number(selection.year);
@@ -112,6 +138,9 @@ export function createPeriodSelector({ descriptor, onChange } = {}) {
   const monthSelect = document.getElementById('period-specific-month');
   const yearSelect = document.getElementById('period-specific-year');
   const specificHint = document.getElementById('period-specific-hint');
+  const customGroup = document.querySelector('[data-period-custom]');
+  const customStart = document.getElementById('period-custom-start');
+  const customEnd = document.getElementById('period-custom-end');
 
   let _descriptor = descriptor || null;
   let current = defaultFromDescriptor(_descriptor);
@@ -163,7 +192,20 @@ export function createPeriodSelector({ descriptor, onChange } = {}) {
     target.value = String(selected);
   }
 
+  function renderCustom() {
+    if (!customGroup) return;
+    customGroup.hidden = current.preset !== CUSTOM_VALUE;
+    if (customGroup.hidden || !customStart || !customEnd) return;
+    const today = todayIso();
+    customStart.value = current.start;
+    customEnd.value = current.end;
+    customStart.max = today;
+    customEnd.max = today;
+    customEnd.min = current.start;
+  }
+
   function renderSpecific() {
+    renderCustom();
     if (!specificGroup) return;
     const pickingYear = current.preset === SPECIFIC_YEAR_VALUE;
     const visible = current.preset === SPECIFIC_MONTH_VALUE || pickingYear;
@@ -196,9 +238,18 @@ export function createPeriodSelector({ descriptor, onChange } = {}) {
       if (!PERIOD_PRESET_VALUES.has(preset)) return;
       const next = preset === SPECIFIC_MONTH_VALUE || preset === SPECIFIC_YEAR_VALUE
         ? { preset, month: current.month, year: current.year }
-        : { preset };
+        : { preset, start: current.start, end: current.end };
       applySelection(next);
       emit();
+    });
+
+    [customStart, customEnd].forEach((input) => {
+      if (!input) return;
+      input.addEventListener('change', () => {
+        if (!customStart.value || !customEnd.value) return;
+        applySelection({ ...current, start: customStart.value, end: customEnd.value });
+        emit();
+      });
     });
 
     if (monthSelect) {
@@ -244,10 +295,12 @@ export async function loadPeriodDescriptor() {
         { value: 'this_year', label: 'This year', kind: 'year' },
         { value: 'last_year', label: 'Last year', kind: 'year' },
         { value: 'last_12_months', label: 'Last 12 months', kind: 'year' },
+        { value: 'last_6_months', label: 'Last 6 months', kind: 'year' },
         { value: 'this_month', label: 'This month', kind: 'month' },
         { value: 'last_month', label: 'Last month', kind: 'month' },
         { value: 'specific_month', label: 'Specific month', kind: 'month' },
         { value: 'specific_year', label: 'Specific year', kind: 'year' },
+        { value: 'custom', label: 'Custom range', kind: 'year' },
         { value: 'all_time', label: 'All time', kind: 'year' },
       ],
       months: Array.from({ length: 12 }, (_, i) => ({

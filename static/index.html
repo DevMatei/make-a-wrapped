@@ -356,10 +356,12 @@
                   <option value="this_year">this year</option>
                   <option value="last_year">last year</option>
                   <option value="last_12_months">last 12 months</option>
+                  <option value="last_6_months">last 6 months</option>
                   <option value="this_month">this month</option>
                   <option value="last_month">last month</option>
                   <option value="specific_month">pick a month…</option>
                   <option value="specific_year">pick a year…</option>
+                  <option value="custom">pick dates…</option>
                   <option value="all_time">all time</option>
                 </select>
               </div>
@@ -390,6 +392,18 @@
                 <select id="period-specific-year" name="period-specific-year"></select>
               </div>
               <p class="hint" id="period-specific-hint">only finished months are listed.</p>
+            </div>
+
+            <div class="period-specific" data-period-custom hidden>
+              <div class="field">
+                <label class="label" for="period-custom-start">from</label>
+                <input type="date" id="period-custom-start" name="period-custom-start" min="1970-01-01">
+              </div>
+              <div class="field">
+                <label class="label" for="period-custom-end">to</label>
+                <input type="date" id="period-custom-end" name="period-custom-end" min="1970-01-01">
+              </div>
+              <p class="hint">both days count. dates are in utc.</p>
             </div>
 
             <div id="turnstile-wrapper" class="form__turnstile" hidden>

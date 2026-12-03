@@ -669,6 +669,7 @@ input[type="password"],
 input[type="search"],
 input[type="email"],
 input[type="number"],
+input[type="date"],
 select,
 textarea {
   width: 100%;
@@ -966,6 +967,10 @@ input[type="range"] {
 
 .period-specific .hint {
   grid-column: 1 / -1;
+}
+
+input[type="date"] {
+  color-scheme: dark;
 }
 
 .form__turnstile {

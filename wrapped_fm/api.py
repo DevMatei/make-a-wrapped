@@ -299,8 +299,8 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
 
     username = _clean_text(source.get("username"), "source.username")
     selected_range = source.get("range", {"preset": "this_year"})
-    if not isinstance(selected_range, dict) or set(selected_range) - {"preset", "month", "year"}:
-        abort(400, description="source.range must contain preset and optional month and year.")
+    if not isinstance(selected_range, dict) or set(selected_range) - {"preset", "month", "year", "start", "end"}:
+        abort(400, description="source.range must contain preset and optional month, year, start and end.")
     preset = selected_range.get("preset", "this_year")
     if not isinstance(preset, str):
         abort(400, description="source.range.preset must be a string.")
@@ -317,13 +317,22 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
             abort(400, description="month is only accepted with the specific_month period.")
         if isinstance(selected_range.get("year"), bool) or not isinstance(selected_range.get("year"), int):
             abort(400, description="specific_year needs an integer year value.")
+    elif preset == "custom":
+        if "month" in selected_range or "year" in selected_range:
+            abort(400, description="custom takes start and end dates, not month and year.")
+        if not isinstance(selected_range.get("start"), str) or not isinstance(selected_range.get("end"), str):
+            abort(400, description="custom needs start and end dates as YYYY-MM-DD strings.")
     elif "month" in selected_range or "year" in selected_range:
         abort(400, description="month and year are only accepted with the specific_month or specific_year periods.")
+    if preset != "custom" and ("start" in selected_range or "end" in selected_range):
+        abort(400, description="start and end are only accepted with the custom period.")
     try:
         range_obj = resolve_preset(
             preset,
             month=selected_range.get("month"),
             year=selected_range.get("year"),
+            start=selected_range.get("start"),
+            end=selected_range.get("end"),
         )
     except (TypeError, ValueError):
         abort(400, description="source.range is not a valid period.")
@@ -626,8 +635,8 @@ def _artwork_options(value, source_info: dict | None, range_obj) -> tuple[dict, 
     if selected_range is None:
         selected_range_obj = range_obj or resolve_preset("this_year")
     else:
-        if not isinstance(selected_range, dict) or set(selected_range) - {"preset", "month", "year"}:
-            abort(400, description="artwork.range must contain preset and optional month and year.")
+        if not isinstance(selected_range, dict) or set(selected_range) - {"preset", "month", "year", "start", "end"}:
+            abort(400, description="artwork.range must contain preset and optional month, year, start and end.")
         preset = selected_range.get("preset", "this_year")
         if not isinstance(preset, str):
             abort(400, description="artwork.range.preset must be a string.")
@@ -641,13 +650,22 @@ def _artwork_options(value, source_info: dict | None, range_obj) -> tuple[dict, 
                 abort(400, description="artwork.range month is only accepted with specific_month.")
             if type(selected_range.get("year")) is not int:
                 abort(400, description="artwork.range specific_year needs an integer year value.")
+        elif preset == "custom":
+            if "month" in selected_range or "year" in selected_range:
+                abort(400, description="artwork.range custom takes start and end dates, not month and year.")
+            if not isinstance(selected_range.get("start"), str) or not isinstance(selected_range.get("end"), str):
+                abort(400, description="artwork.range custom needs start and end dates as YYYY-MM-DD strings.")
         elif "month" in selected_range or "year" in selected_range:
             abort(400, description="artwork.range month and year are only accepted with specific_month or specific_year.")
+        if preset != "custom" and ("start" in selected_range or "end" in selected_range):
+            abort(400, description="artwork.range start and end are only accepted with custom.")
         try:
             selected_range_obj = resolve_preset(
                 preset,
                 month=selected_range.get("month"),
                 year=selected_range.get("year"),
+                start=selected_range.get("start"),
+                end=selected_range.get("end"),
             )
         except (TypeError, ValueError):
             abort(400, description="artwork.range is not a valid period.")

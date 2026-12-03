@@ -184,6 +184,10 @@ function appendRangeParams(params, range) {
   if ((range.preset === 'specific_month' || range.preset === 'specific_year') && range.year) {
     params.set('year', String(range.year));
   }
+  if (range.preset === 'custom' && range.start && range.end) {
+    params.set('start', range.start);
+    params.set('end', range.end);
+  }
 }
 
 function buildFallbackRequestUrl(path) {
@@ -208,6 +212,8 @@ function buildRangeFromSelection(selection) {
     label = formatSpecificMonthLabel(selection.month, selection.year);
   } else if (selection.preset === 'specific_year' && selection.year) {
     label = String(selection.year);
+  } else if (selection.preset === 'custom' && selection.start && selection.end) {
+    label = `${formatDayLabel(selection.start)} to ${formatDayLabel(selection.end)}`;
   }
   let startTs = null;
   let endTs = null;
@@ -225,9 +231,13 @@ function buildRangeFromSelection(selection) {
     const year = new Date().getUTCFullYear() - 1;
     startTs = Math.floor(Date.UTC(year, 0, 1) / 1000);
     endTs = Math.floor(Date.UTC(year + 1, 0, 1) / 1000);
-  } else if (selection.preset === 'last_12_months') {
+  } else if (selection.preset === 'last_12_months' || selection.preset === 'last_6_months') {
     endTs = Math.floor(Date.now() / 1000);
-    startTs = endTs - 365 * 24 * 60 * 60;
+    startTs = endTs - (selection.preset === 'last_6_months' ? 182 : 365) * 24 * 60 * 60;
+  } else if (selection.preset === 'custom' && selection.start && selection.end) {
+    startTs = Math.floor(Date.parse(`${selection.start}T00:00:00Z`) / 1000);
+    // the end day counts too, so stop at the midnight after it
+    endTs = Math.min(Math.floor(Date.parse(`${selection.end}T00:00:00Z`) / 1000) + 86400, Math.floor(Date.now() / 1000));
   } else if (selection.preset === 'this_month') {
     const now = new Date();
     const year = now.getUTCFullYear();
@@ -249,12 +259,17 @@ function buildRangeFromSelection(selection) {
     startTs = Math.floor(Date.UTC(year, 0, 1) / 1000);
     endTs = Math.floor(Date.UTC(year + 1, 0, 1) / 1000);
   }
-  const kind = (descriptor.presets || []).find((p) => p.value === selection.preset)?.kind
+  let kind = (descriptor.presets || []).find((p) => p.value === selection.preset)?.kind
     || (selection.preset === 'this_month' || selection.preset === 'last_month' || selection.preset === 'specific_month' ? 'month' : 'year');
+  if (selection.preset === 'custom' && startTs !== null && endTs - startTs <= 31 * 86400) {
+    kind = 'month';
+  }
   return {
     preset: selection.preset,
     month: selection.month || null,
     year: selection.year || null,
+    start: selection.start || null,
+    end: selection.end || null,
     startTs,
     endTs,
     label,
@@ -266,10 +281,17 @@ const PRESET_LABELS = {
   this_year: 'this year',
   last_year: 'last year',
   last_12_months: 'the last 12 months',
+  last_6_months: 'the last 6 months',
   this_month: 'this month',
   last_month: 'last month',
   all_time: 'all time',
 };
+
+function formatDayLabel(iso) {
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).toLowerCase();
+}
 
 function formatSpecificMonthLabel(month, year) {
   try {
@@ -2036,7 +2058,7 @@ const LOW_DATA_MIN_TRACKS = 1;
 const LOW_DATA_MIN_MINUTES = 5;
 
 function isCustomPreset(preset) {
-  return preset === 'specific_month' || preset === 'specific_year' || preset === 'last_12_months' || preset === 'last_year';
+  return ['specific_month', 'specific_year', 'last_12_months', 'last_6_months', 'last_year', 'custom'].includes(preset);
 }
 
 function readResponsePeriod(response) {
