@@ -1,11 +1,19 @@
 import { createCanvas, GlobalFonts, loadImage, SvgExportFlag } from '@napi-rs/canvas';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { normaliseTemplate, renderTemplate } from '../static/js/templates/engine.js';
 import { paintSampleArt } from '../static/js/templates/sample-art.js';
 
 const MAX_CANVAS_PIXELS = 2_500_000;
 const MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
 const SAMPLE_ART_SIZE = 600;
+const RENDER_FONT_DIR = './static/font/render';
+const RENDER_FONT_FAMILIES = {
+  ArchivoBlack: 'Archivo Black',
+  BebasNeue: 'Bebas Neue',
+  PlayfairDisplay: 'Playfair Display',
+  SpaceGrotesk: 'Space Grotesk',
+};
 
 async function sampleArtImage() {
   const canvas = createCanvas(SAMPLE_ART_SIZE, SAMPLE_ART_SIZE);
@@ -65,6 +73,12 @@ async function render() {
 
   GlobalFonts.registerFromPath('./static/font/Nunito-Regular.ttf', 'Nunito');
   GlobalFonts.registerFromPath('./static/font/Nunito-Bold.ttf', 'Nunito');
+  // same fonts the editor offers, so api posters match what people see on the site
+  for (const file of readdirSync(RENDER_FONT_DIR)) {
+    if (file.endsWith('.ttf')) {
+      GlobalFonts.registerFromPath(join(RENDER_FONT_DIR, file), RENDER_FONT_FAMILIES[file.split('-')[0]] || file.split('-')[0]);
+    }
+  }
   const cjkFontPath = [
     '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
     '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',
