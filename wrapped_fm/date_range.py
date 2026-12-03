@@ -50,10 +50,9 @@ LB_NATIVE_RANGES: Dict[str, str] = {
     PRESET_ALL_TIME: "all_time",
 }
 
+# last.fm's 12month/1month are rolling windows, so calendar presets go through the dated charts instead
 LASTFM_NATIVE_PERIODS: Dict[str, str] = {
-    PRESET_THIS_YEAR: "12month",
     PRESET_LAST_12_MONTHS: "12month",
-    PRESET_THIS_MONTH: "1month",
     PRESET_ALL_TIME: "overall",
 }
 

@@ -26,6 +26,10 @@ def _pages(*pages):
 class LastfmAggregationTests(unittest.TestCase):
     def setUp(self):
         lastfm.recenttracks_cache.clear()
+        # these cover the recenttracks fallback, so pretend the dated charts are unavailable
+        charts = patch.object(lastfm, "_aggregate_weekly_charts", return_value=None)
+        charts.start()
+        self.addCleanup(charts.stop)
 
     def test_aggregate_recent_paginates_with_from_to(self):
         start = 1_700_000_000
@@ -45,7 +49,7 @@ class LastfmAggregationTests(unittest.TestCase):
 
     def test_top_artists_picks_native_period_or_aggregation(self):
         with patch.object(lastfm, "_call_lastfm", return_value={"topartists": {"artist": [{"name": "Alpha"}]}}) as call:
-            native = lastfm.get_lastfm_top_artists("u", 5, range_obj=date_range.resolve_preset("this_year"))
+            native = lastfm.get_lastfm_top_artists("u", 5, range_obj=date_range.resolve_preset("last_12_months"))
         with _pages([_recent("Beta", "T", 1_700_000_000)]):
             custom = lastfm.get_lastfm_top_artists("u", 5, range_obj=date_range.resolve_preset("specific_month", month=11, year=2023))
 
