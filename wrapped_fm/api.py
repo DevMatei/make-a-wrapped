@@ -293,8 +293,8 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
     if unknown:
         abort(400, description=f"Unsupported provider source fields: {', '.join(sorted(unknown))}.")
     if service not in PROVIDER_SERVICES:
-        if service == "navidrome":
-            abort(400, description="Navidrome is browser-only in this project; use custom data with this API.")
+        if service in ("navidrome", "jellyfin"):
+            abort(400, description=f"{service.capitalize()} is browser-only in this project; use custom data with this API.")
         abort(400, description="source.provider must be listenbrainz, sonosphere, lastfm, or librefm.")
 
     username = _clean_text(source.get("username"), "source.username")
