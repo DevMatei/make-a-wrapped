@@ -67,7 +67,7 @@ class ResolvePresetTests(unittest.TestCase):
 
         self.assertEqual(
             {entry["value"] for entry in list_presets()},
-            {"this_year", "last_year", "last_12_months", "this_month", "last_month", "specific_month", "specific_year", "all_time"},
+            {"this_year", "last_year", "last_12_months", "last_6_months", "this_month", "last_month", "specific_month", "specific_year", "custom", "all_time"},
         )
         self.assertTrue({"presets", "months", "years", "defaults", "maxSpecificMonth"} <= set(descriptor))
         self.assertEqual(descriptor["defaults"]["preset"], "this_year")

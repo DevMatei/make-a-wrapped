@@ -11,11 +11,13 @@ from typing import Dict, Iterable, List, Optional, Tuple
 PRESET_THIS_YEAR = "this_year"
 PRESET_LAST_YEAR = "last_year"
 PRESET_LAST_12_MONTHS = "last_12_months"
+PRESET_LAST_6_MONTHS = "last_6_months"
 PRESET_THIS_MONTH = "this_month"
 PRESET_LAST_MONTH = "last_month"
 PRESET_SPECIFIC_MONTH = "specific_month"
 PRESET_SPECIFIC_YEAR = "specific_year"
 PRESET_ALL_TIME = "all_time"
+PRESET_CUSTOM = "custom"
 
 YEAR_KIND = "year"
 MONTH_KIND = "month"
@@ -24,22 +26,26 @@ PRESET_KIND: Dict[str, str] = {
     PRESET_THIS_YEAR: YEAR_KIND,
     PRESET_LAST_YEAR: YEAR_KIND,
     PRESET_LAST_12_MONTHS: YEAR_KIND,
+    PRESET_LAST_6_MONTHS: YEAR_KIND,
     PRESET_THIS_MONTH: MONTH_KIND,
     PRESET_LAST_MONTH: MONTH_KIND,
     PRESET_SPECIFIC_MONTH: MONTH_KIND,
     PRESET_SPECIFIC_YEAR: YEAR_KIND,
     PRESET_ALL_TIME: YEAR_KIND,
+    PRESET_CUSTOM: YEAR_KIND,
 }
 
 PRESET_LABELS: Dict[str, str] = {
     PRESET_THIS_YEAR: "This year",
     PRESET_LAST_YEAR: "Last year",
     PRESET_LAST_12_MONTHS: "Last 12 months",
+    PRESET_LAST_6_MONTHS: "Last 6 months",
     PRESET_THIS_MONTH: "This month",
     PRESET_LAST_MONTH: "Last month",
     PRESET_SPECIFIC_MONTH: "Specific month",
     PRESET_SPECIFIC_YEAR: "Specific year",
     PRESET_ALL_TIME: "All time",
+    PRESET_CUSTOM: "Custom range",
 }
 
 LB_NATIVE_RANGES: Dict[str, str] = {
@@ -53,6 +59,7 @@ LB_NATIVE_RANGES: Dict[str, str] = {
 # last.fm's 12month/1month are rolling windows, so calendar presets go through the dated charts instead
 LASTFM_NATIVE_PERIODS: Dict[str, str] = {
     PRESET_LAST_12_MONTHS: "12month",
+    PRESET_LAST_6_MONTHS: "6month",
     PRESET_ALL_TIME: "overall",
 }
 
@@ -94,10 +101,31 @@ def _month_range(year: int, month: int) -> Tuple[int, int]:
     return start, end
 
 
-def _last_12_months_range(now: _dt.datetime) -> Tuple[int, int]:
+def _last_days_range(now: _dt.datetime, days: int) -> Tuple[int, int]:
     end = int(now.timestamp())
-    start = int((now - _dt.timedelta(days=365)).timestamp())
+    start = int((now - _dt.timedelta(days=days)).timestamp())
     return start, end
+
+
+def _parse_day(value) -> _dt.date:
+    if isinstance(value, _dt.date):
+        return value
+    return _dt.date.fromisoformat(str(value).strip())
+
+
+def _custom_range(start, end, now: _dt.datetime) -> Tuple[int, int]:
+    if start in (None, "") or end in (None, ""):
+        raise ValueError("custom range needs a start and an end date")
+    start_day = _parse_day(start)
+    end_day = _parse_day(end)
+    if start_day.year < 1970 or start_day > end_day:
+        raise ValueError("custom range start has to be on or before the end")
+    if start_day > now.date():
+        raise ValueError("custom range can't start in the future")
+    start_ts = int(_dt.datetime(start_day.year, start_day.month, start_day.day, tzinfo=_dt.timezone.utc).timestamp())
+    # both days are inclusive, so the range ends at midnight after the end day
+    end_ts = int(_dt.datetime(end_day.year, end_day.month, end_day.day, tzinfo=_dt.timezone.utc).timestamp()) + 86400
+    return start_ts, min(end_ts, _max_listen_timestamp(now))
 
 
 def _max_listen_timestamp(now: _dt.datetime) -> int:
@@ -128,6 +156,8 @@ def resolve_preset(
     *,
     month: Optional[int] = None,
     year: Optional[int] = None,
+    start=None,
+    end=None,
     reference: Optional[_dt.datetime] = None,
 ) -> DateRange:
     if preset not in PRESET_KIND:
@@ -143,7 +173,13 @@ def resolve_preset(
     elif preset == PRESET_LAST_YEAR:
         start_ts, end_ts = _year_range(now.year - 1)
     elif preset == PRESET_LAST_12_MONTHS:
-        start_ts, end_ts = _last_12_months_range(now)
+        start_ts, end_ts = _last_days_range(now, 365)
+    elif preset == PRESET_LAST_6_MONTHS:
+        start_ts, end_ts = _last_days_range(now, 182)
+    elif preset == PRESET_CUSTOM:
+        start_ts, end_ts = _custom_range(start, end, now)
+        if end_ts - start_ts <= 31 * 86400:
+            kind = MONTH_KIND
     elif preset == PRESET_THIS_MONTH:
         start_ts, end_ts = _month_range(now.year, now.month)
         end_ts = min(end_ts, _max_listen_timestamp(now))
@@ -178,7 +214,7 @@ def resolve_preset(
     else:
         raise ValueError(f"unknown period preset: {preset!r}")
 
-    label = _build_label(preset, month, year)
+    label = _build_label(preset, month, year, start_ts, end_ts)
     return DateRange(
         preset=preset,
         label=label,
@@ -191,7 +227,15 @@ def resolve_preset(
     )
 
 
-def _build_label(preset: str, month: Optional[int], year: Optional[int]) -> str:
+def _day_label(ts: int) -> str:
+    day = _dt.datetime.fromtimestamp(ts, tz=_dt.timezone.utc)
+    return f"{day.strftime('%b')} {day.day}, {day.year}"
+
+
+def _build_label(preset: str, month: Optional[int], year: Optional[int], start_ts: int = 0, end_ts: int = 0) -> str:
+    if preset == PRESET_CUSTOM:
+        # end_ts is exclusive, so step back a second to name the last day
+        return f"{_day_label(start_ts)} to {_day_label(end_ts - 1)}"
     if preset == PRESET_SPECIFIC_YEAR and year is not None:
         return str(int(year))
     if preset != PRESET_SPECIFIC_MONTH:
@@ -228,6 +272,6 @@ def parse_query_params(args: Iterable[Tuple[str, str]]) -> DateRange:
     try:
         month = int(month_raw) if month_raw not in (None, "") else None
         year = int(year_raw) if year_raw not in (None, "") else None
-        return resolve_preset(preset, month=month, year=year)
+        return resolve_preset(preset, month=month, year=year, start=params.get("start"), end=params.get("end"))
     except ValueError:
         return resolve_preset(PRESET_THIS_YEAR)

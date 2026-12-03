@@ -526,8 +526,12 @@ def _aggregate_listens_uncached(username: str, range_obj: DateRange, service: st
 
 def _format_top_artists(counter: Counter, limit: int) -> List[Dict[str, object]]:
     grouped: Dict[Tuple[str, Optional[str]], Dict[str, object]] = {}
+    # some listens of an artist come without an mbid, fold those into the mbid entry with the same name
+    mbid_by_name = {" ".join(name.casefold().split()): mbid for (name, mbid) in counter if mbid}
     for (name, mbid), count in counter.items():
-        key = ("mbid", mbid) if mbid else ("name", " ".join(name.casefold().split()))
+        folded = " ".join(name.casefold().split())
+        mbid = mbid or mbid_by_name.get(folded)
+        key = ("mbid", mbid) if mbid else ("name", folded)
         entry = grouped.setdefault(key, {"artist_name": name, "artist_mbid": mbid or None, "listen_count": 0})
         entry["listen_count"] = int(entry["listen_count"]) + count
         if count > entry.get("display_count", 0):
@@ -555,12 +559,16 @@ def _format_top_tracks(counter: Counter, limit: int) -> List[Dict[str, object]]:
 
 
 def _format_top_releases(counter: Counter, limit: int) -> List[Dict[str, object]]:
+    grouped: Dict[Tuple[str, str], Dict[str, object]] = {}
+    # the same album shows up under several release mbids (editions, missing mbids), so group by name
+    for (release_name, artist_name, release_mbid), count in counter.items():
+        key = (" ".join(release_name.casefold().split()), " ".join(artist_name.casefold().split()))
+        entry = grouped.setdefault(key, {"release_name": release_name, "artist_name": artist_name, "release_mbid": None, "listen_count": 0, "display_count": 0})
+        entry["listen_count"] = int(entry["listen_count"]) + count
+        if count > entry["display_count"]:
+            entry.update(release_name=release_name, artist_name=artist_name, release_mbid=release_mbid, display_count=count)
+    results = sorted(grouped.values(), key=lambda entry: int(entry["listen_count"]), reverse=True)
     return [
-        {
-            "release_name": release_name,
-            "artist_name": artist_name,
-            "release_mbid": release_mbid,
-            "listen_count": count,
-        }
-        for (release_name, artist_name, release_mbid), count in counter.most_common(limit)
+        {key: value for key, value in entry.items() if key != "display_count"}
+        for entry in results[:limit]
     ]

@@ -39,7 +39,7 @@ logger = logging.getLogger("wrapped_fm")
 CANVAS_WIDTH = 1080
 CANVAS_HEIGHT = 1920
 
-SLOTS = ("artists", "tracks", "minutes", "genre")
+SLOTS = ("artists", "tracks", "albums", "minutes", "genre")
 ELEMENT_KINDS = ("text", "list", "slot")
 BACKGROUND_TYPES = ("image", "gradient", "solid")
 CATEGORIES = (

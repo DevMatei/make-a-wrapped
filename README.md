@@ -58,7 +58,7 @@ put your top artist on your github profile or website. it's a live svg, cached s
 | --- | --- | --- |
 | `type` | `artist`, `track`, `genre`, `minutes` | `artist` |
 | `service` | `listenbrainz`, `sonosphere`, `lastfm`, `librefm` | `listenbrainz` |
-| `range` | `this_year`, `last_year`, `last_12_months`, `this_month`, `last_month`, `all_time` | `this_year` |
+| `range` | `this_year`, `last_year`, `last_12_months`, `last_6_months`, `this_month`, `last_month`, `custom` (with `start` and `end` as `YYYY-MM-DD`), `all_time` | `this_year` |
 | `color` | hex without the `#` | `c084fc` |
 
 ```markdown

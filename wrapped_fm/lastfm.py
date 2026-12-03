@@ -251,7 +251,7 @@ def get_lastfm_top_albums(
 ) -> List[str]:
     if _needs_aggregation(range_obj):
         aggregated = _aggregate_recent_in_range(username, range_obj, service=service)
-        return [name for name, _ in aggregated.top_albums[:limit]]
+        return [album for _, album in aggregated.top_album_pairs[:limit]]
     return _fetch_top_names(username, "user.gettopalbums", ("topalbums", "album"), limit, range_obj, service=service)
 
 
