@@ -263,7 +263,7 @@ templates are small json documents: official ones live in `static/templates/`, a
 | --- | --- |
 | [`/templates`](https://wrapped.devmatei.com/templates) | what templates are and how to use them |
 | [`/marketplace`](https://wrapped.devmatei.com/marketplace) | browse, search, filter by category, sort by featured/newest/popular, export as json, or "use this template" to jump into the generator |
-| [`/editor`](https://wrapped.devmatei.com/editor) | the visual editor. place and style text, lists, stats, background and artwork on a live canvas, then submit it for review |
+| [`/editor`](https://wrapped.devmatei.com/editor) | the visual editor. place and style text, lists, stats, background and artwork on a live canvas, then hit "use it" to keep it in your browser, or submit it for review |
 | `/admin` | moderation. submissions stay `pending_review` until a maintainer approves them |
 
 creators are identified by a key kept in their browser (same idea as the navidrome badges), so you can submit as many templates as you want without an account, and nobody can casually claim to be you.
