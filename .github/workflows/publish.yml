@@ -30,6 +30,9 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: |
+          # the artwork sanitizer runs in bwrap, and ubuntu 24.04 blocks the user namespaces it needs by default
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           pip install -r requirements.txt
           npm ci --omit=dev --no-audit --no-fund
       - name: Run tests
