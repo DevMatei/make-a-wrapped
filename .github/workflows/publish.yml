@@ -15,24 +15,20 @@ on:
 jobs:
   Test:
     runs-on: ubuntu-24.04
+    # same base image as the dockerfile, so the artwork sandbox behaves like it does in production
+    container:
+      image: python:3.14-slim
+      # let bwrap set up its sandbox, otherwise the sanitizer falls back and the sandbox test fails
+      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add SYS_ADMIN
     steps:
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends bubblewrap nodejs npm fonts-noto-cjk git
       - name: Checkout Code
         uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-          cache: pip
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
       - name: Install dependencies
         run: |
-          # the artwork sanitizer runs in bwrap, and ubuntu 24.04 blocks the user namespaces it needs by default
-          sudo apt-get install -y --no-install-recommends bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           pip install -r requirements.txt
           npm ci --omit=dev --no-audit --no-fund
       - name: Run tests
