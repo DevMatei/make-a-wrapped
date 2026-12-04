@@ -558,6 +558,14 @@ def navidrome_landing() -> Response:
     return current_app.send_static_file("navidrome-wrapped.html")
 
 
+SERVICE_LANDING_PAGES = ("listenbrainz", "librefm", "sonosphere", "jellyfin", "maloja", "koito", "rocksky")
+
+
+@bp.route("/<any(" + ", ".join(SERVICE_LANDING_PAGES) + "):service>-wrapped")
+def service_landing(service: str) -> Response:
+    return current_app.send_static_file(f"{service}-wrapped.html")
+
+
 @bp.route("/spotify-wrapped-alternative")
 def spotify_alternative_landing() -> Response:
     return current_app.send_static_file("spotify-wrapped-alternative.html")

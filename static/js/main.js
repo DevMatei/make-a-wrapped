@@ -16,7 +16,7 @@ import {
   SERVICE_LABELS,
 } from './constants.js';
 import { createCanvasRenderer } from './canvas-renderer.js';
-import { fetchTemplate, fetchTemplateList, loadSelectedTemplate, setSelectedSlug } from './templates/store.js';
+import { LOCAL_TEMPLATE_SLUG, fetchTemplate, fetchTemplateList, loadSelectedTemplate, readLocalTemplate, setSelectedSlug } from './templates/store.js';
 import { loadFonts, templateFontFamilies } from './fonts.js';
 import { createServiceSelector } from './service-selector.js';
 import { createPeriodSelector, loadPeriodDescriptor } from './period-selector.js';
@@ -1144,7 +1144,9 @@ async function populateTemplateSelect() {
     return;
   }
   const current = themeSelect.value;
+  const local = readLocalTemplate();
   const groups = [
+    { label: 'yours', items: local ? [{ slug: LOCAL_TEMPLATE_SLUG, name: `${local.name || 'my template'} (this device)` }] : [] },
     { label: 'built-in', items: list.filter((template) => template.origin !== 'community') },
     { label: 'community', items: list.filter((template) => template.origin === 'community') },
   ].filter((group) => group.items.length);
@@ -1159,7 +1161,7 @@ async function populateTemplateSelect() {
     }));
     return optgroup;
   }));
-  if (list.some((template) => template.slug === current)) {
+  if (list.some((template) => template.slug === current) || (local && current === LOCAL_TEMPLATE_SLUG)) {
     themeSelect.value = current;
   }
 }
@@ -1850,6 +1852,10 @@ async function refreshWrappedCount() {
   }
 }
 
+function localTemplateActive() {
+  return canvasRenderer.getTemplate()?.slug === LOCAL_TEMPLATE_SLUG;
+}
+
 async function recordWrappedGenerated() {
   try {
     const response = await fetch('/metrics/wrapped', {
@@ -1857,7 +1863,7 @@ async function recordWrappedGenerated() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         service: getSelectedService(),
-        template: canvasRenderer.getTemplate()?.slug || null,
+        template: localTemplateActive() ? null : canvasRenderer.getTemplate()?.slug || null,
       }),
     });
     if (!response.ok) {

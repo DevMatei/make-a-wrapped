@@ -3,6 +3,9 @@ import { readLocal, writeLocal, removeLocal } from '../storage.js';
 
 const SELECTED_KEY = 'wrappedTemplateSlug2026';
 const DEFAULT_SLUG = 'holo-2026';
+const LOCAL_KEY = 'wrappedLocalTemplate';
+// real slugs can't contain a colon, so this never clashes with a library template
+export const LOCAL_TEMPLATE_SLUG = 'yours:local';
 
 let templateListCache = null;
 let templateCache = Object.create(null);
@@ -27,7 +30,48 @@ export async function fetchTemplateList() {
   return templateListCache;
 }
 
+export function readLocalTemplate() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(LOCAL_KEY) || 'null');
+    return parsed && Array.isArray(parsed.elements) ? parsed : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+// templates edited in the editor and kept in this browser only, they never go to the server
+export function saveLocalTemplate(payload) {
+  const record = { ...payload, slug: LOCAL_TEMPLATE_SLUG, origin: 'local' };
+  try {
+    window.localStorage.setItem(LOCAL_KEY, JSON.stringify(record));
+    return { saved: true, droppedBackground: false };
+  } catch (error) {
+    if (!record.background || record.background.type !== 'image') {
+      return { saved: false, droppedBackground: false };
+    }
+  }
+  try {
+    window.localStorage.setItem(LOCAL_KEY, JSON.stringify({ ...record, background: { type: 'solid', color: '#000000' } }));
+    return { saved: true, droppedBackground: true };
+  } catch (error) {
+    return { saved: false, droppedBackground: false };
+  }
+}
+
+export function removeLocalTemplate() {
+  try {
+    window.localStorage.removeItem(LOCAL_KEY);
+  } catch (error) {}
+}
+
 export async function fetchTemplate(slug) {
+  if (slug === LOCAL_TEMPLATE_SLUG) {
+    const local = readLocalTemplate();
+    if (!local) {
+      throw new Error('No local template saved');
+    }
+    return normaliseTemplate(local);
+  }
   const cached = templateCache[slug];
   if (cached) {
     return cached;

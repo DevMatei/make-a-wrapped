@@ -12,4 +12,6 @@ __pycache__
 .dev.log
 .DS_Store
 .vscode
-data/wrapped-count.txt
+data/
+docs/
+*.log

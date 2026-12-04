@@ -1,6 +1,6 @@
 import { fontString, fitText, normaliseTemplate, prepareBackgroundImage, renderTemplate, resolveColor, resolveSlotDisplay, wrapText } from './templates/engine.js';
 import { buildCreatorPayload, getCreatorDisplay, getCreatorId, setCreatorDisplay } from './templates/creator.js';
-import { fetchTemplate } from './templates/store.js';
+import { LOCAL_TEMPLATE_SLUG, fetchTemplate, saveLocalTemplate, setSelectedSlug } from './templates/store.js';
 import { SAMPLES, getSampleData } from './templates/sample-data.js';
 import { getSampleArt } from './templates/sample-art.js';
 import { FONT_FAMILIES, FONT_WEIGHTS, loadFonts, templateFontFamilies } from './fonts.js';
@@ -46,6 +46,7 @@ const sampleArtPromise = getSampleArt();
 const resetBtn = document.getElementById('editor-reset');
 const submitBtn = document.getElementById('editor-submit');
 const exportBtn = document.getElementById('editor-export');
+const useBtn = document.getElementById('editor-use');
 const importBtn = document.getElementById('editor-import');
 const importFileInput = document.getElementById('editor-import-file');
 const toastEl = document.getElementById('editor-toast');
@@ -1035,6 +1036,25 @@ function exportTemplate() {
   showToast('template exported as a json file.', 'success');
 }
 
+function useTemplateLocally() {
+  const result = saveLocalTemplate(buildExportPayload());
+  if (!result.saved) {
+    showToast("couldn't save it in this browser. try export instead.", 'error');
+    return;
+  }
+  setSelectedSlug(LOCAL_TEMPLATE_SLUG);
+  const go = () => {
+    saveDraftNow();
+    allowUnload = true;
+    window.location.href = `/?template=${encodeURIComponent(LOCAL_TEMPLATE_SLUG)}`;
+  };
+  if (result.droppedBackground) {
+    showToast('saved, but the background image was too big to keep, so it uses a plain background.', 'info', { label: 'open it', onClick: go });
+    return;
+  }
+  go();
+}
+
 function draftPayload() {
   return { ...buildExportPayload(), name: nameInput.value, slug: slugInput.value };
 }
@@ -1580,6 +1600,9 @@ function bindEvents() {
   submitBtn.addEventListener('click', submitTemplate);
   if (exportBtn) {
     exportBtn.addEventListener('click', exportTemplate);
+    if (useBtn) {
+      useBtn.addEventListener('click', useTemplateLocally);
+    }
   }
   if (importBtn && importFileInput) {
     importBtn.addEventListener('click', () => importFileInput.click());

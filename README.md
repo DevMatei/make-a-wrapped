@@ -191,7 +191,6 @@ everything goes in `.env`. [`.env.example`](./.env.example) has the common ones 
 | `APP_API_RENDER_CONCURRENCY`, `APP_API_RENDER_QUEUE_LIMIT`, `APP_API_RENDER_QUEUE_TIMEOUT` | `2`, `16`, `30` | api render queue, per worker |
 | `RATE_LIMIT_STORAGE` | `memory://` | set to a redis url when running several workers |
 | `APP_RATE_LIMIT_SALT` | empty | set something random, it salts the hashed client ips |
-| `APP_STATS_API_CLIENTS` | empty | comma-separated API client ids accepted for aggregate stats |
 | `APP_TRUST_PROXY_HEADERS` | `0` | set to `1` only behind a reverse proxy you control |
 | `APP_STATS_API_CLIENTS` | empty | comma-separated short ids of API integrations to break out on `/stats` |
 | `HTTP_TIMEOUT`, `HTTP_POOL_MAXSIZE` | `10`, `40` | |
@@ -263,7 +262,7 @@ templates are small json documents: official ones live in `static/templates/`, a
 | --- | --- |
 | [`/templates`](https://wrapped.devmatei.com/templates) | what templates are and how to use them |
 | [`/marketplace`](https://wrapped.devmatei.com/marketplace) | browse, search, filter by category, sort by featured/newest/popular, export as json, or "use this template" to jump into the generator |
-| [`/editor`](https://wrapped.devmatei.com/editor) | the visual editor. place and style text, lists, stats, background and artwork on a live canvas, then submit it for review |
+| [`/editor`](https://wrapped.devmatei.com/editor) | the visual editor. place and style text, lists, stats, background and artwork on a live canvas, then hit "use it" to keep it in your browser, or submit it for review |
 | `/admin` | moderation. submissions stay `pending_review` until a maintainer approves them |
 
 creators are identified by a key kept in their browser (same idea as the navidrome badges), so you can submit as many templates as you want without an account, and nobody can casually claim to be you.

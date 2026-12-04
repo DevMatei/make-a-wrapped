@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Jellyfin Wrapped - Spotify Wrapped for your Jellyfin music library | Make a Wrapped</title>
+    <meta name="description" content="Make a Jellyfin Wrapped from your self-hosted music library. Top artists, tracks, albums, genre and listening time, worked out in your browser. Your password never leaves it.">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+    <meta name="author" content="DevMatei">
+    <link rel="canonical" href="https://wrapped.devmatei.com/jellyfin-wrapped">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Jellyfin Wrapped - Spotify Wrapped for your Jellyfin music library">
+    <meta property="og:description" content="Make a Jellyfin Wrapped from your self-hosted music library. Top artists, tracks, albums, genre and listening time, worked out in your browser. Your password never leaves it.">
+    <meta property="og:url" content="https://wrapped.devmatei.com/jellyfin-wrapped">
+    <meta property="og:image" content="https://wrapped.devmatei.com/img/og/home.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Jellyfin Wrapped example poster made with Make a Wrapped">
+    <meta property="og:site_name" content="Make a Wrapped">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Jellyfin Wrapped - Spotify Wrapped for your Jellyfin music library">
+    <meta name="twitter:description" content="Make a Jellyfin Wrapped from your self-hosted music library. Top artists, tracks, albums, genre and listening time, worked out in your browser. Your password never leaves it.">
+    <meta name="twitter:image" content="https://wrapped.devmatei.com/img/og/home.jpg">
+    <meta name="twitter:image:alt" content="Jellyfin Wrapped example poster made with Make a Wrapped">
+    <meta name="theme-color" content="#15121f">
+    <meta name="color-scheme" content="dark">
+    <script>try{var t=localStorage.getItem('wrapped-theme');document.documentElement.dataset.theme=/^(lavender|mint|sunset)$/.test(t)?t:'lavender'}catch(e){document.documentElement.dataset.theme='lavender'}</script>
+    <link rel="icon" type="image/svg+xml" href="favicon-lavender.svg">
+    <link rel="apple-touch-icon" sizes="180x180" href="favicon-lavender-180.png">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="js/site.js"></script>
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Jellyfin Wrapped",
+  "url": "https://wrapped.devmatei.com/jellyfin-wrapped",
+  "description": "Make a Jellyfin Wrapped from your self-hosted music library. Top artists, tracks, albums, genre and listening time, worked out in your browser. Your password never leaves it.",
+  "isPartOf": {
+    "@type": "WebSite",
+    "name": "Make a Wrapped",
+    "url": "https://wrapped.devmatei.com/"
+  }
+}
+    </script>
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does my Jellyfin password get stored anywhere?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. It's only used in your browser to sign in to your own server."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why do older months look off?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Jellyfin only stores the last played date per song, not every play. Recent time frames are the most accurate. For exact history, scrobble to ListenBrainz too."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it work with music only?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, it only looks at audio tracks in your music libraries."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is it free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, free and open source under AGPL-3.0."
+      }
+    }
+  ]
+}
+    </script>
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Make a Wrapped",
+      "item": "https://wrapped.devmatei.com/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Jellyfin Wrapped",
+      "item": "https://wrapped.devmatei.com/jellyfin-wrapped"
+    }
+  ]
+}
+    </script>
+    <script defer src="https://analytics.devmatei.com/script.js" data-website-id="a24ad413-b9c9-4ade-95a0-2c0f6dea6db7"></script>
+  </head>
+  <body>
+    <header class="topline">
+      <a href="/">make a wrapped</a> <span aria-hidden="true">/</span> <span aria-current="page">jellyfin wrapped</span>
+    </header>
+    <main class="page page--prose">
+      <article class="prose">
+        <h1>jellyfin wrapped</h1>
+        <p class="lede">
+          this is the jellyfin wrapped generator from make a wrapped. you self-host your music on jellyfin and miss the yearly wrapped. point this at your server and get a spotify wrapped style poster from your play counts: top artists, top tracks, top albums, top genre and listening time.
+        </p>
+        <p class="cta"><a class="btn" href="/?service=jellyfin">make your jellyfin wrapped</a></p>
+        <div class="ad-slot"><div
+          data-devmatei-ad
+          data-tier="text"
+          data-max-width="100%"
+          data-radius="12px"
+          data-fallback-text="your project could be here"
+        ></div><p class="ad-cta">want your project here? ad spots are cheap, <a href="https://sponsor.devmatei.com/" target="_blank" rel="noopener">grab one on sponsor.devmatei.com</a>.</p></div>
+
+        <h2>your password stays in your browser</h2>
+        <p>
+          the jellyfin scan runs fully in your browser. it signs in to your server directly, so your password never goes to this site&#x27;s backend. you can also read the code or self-host it next to your jellyfin.
+        </p>
+
+        <h2>how it works</h2>
+        <p>
+          enter your server url, username and password, pick a time frame, hit generate. jellyfin keeps a play count and a last played date per song, so a song counts toward a time frame when its last play falls inside it, together with all its plays. it&#x27;s not as exact as a scrobbler, but it gets close for this year.
+        </p>
+
+        <h2>what your server needs</h2>
+        <p>
+          it just has to be reachable from the browser you&#x27;re using. local network, tailscale or a reverse proxy all work.
+        </p>
+
+        <h2>faq</h2>
+        <p><strong>does my jellyfin password get stored anywhere?</strong> no. It&#x27;s only used in your browser to sign in to your own server.</p>
+        <p><strong>why do older months look off?</strong> jellyfin only stores the last played date per song, not every play. Recent time frames are the most accurate. For exact history, scrobble to ListenBrainz too.</p>
+        <p><strong>does it work with music only?</strong> yes, it only looks at audio tracks in your music libraries.</p>
+        <p><strong>is it free?</strong> yes, free and open source under AGPL-3.0.</p>
+
+        <h2>not on jellyfin?</h2>
+        <p>
+          the same generator works with <a href="/listenbrainz-wrapped">listenbrainz</a>, <a href="/lastfm-wrapped">last.fm</a>, <a href="/librefm-wrapped">libre.fm</a>, <a href="/sonosphere-wrapped">sonosphere</a>, <a href="/navidrome-wrapped">navidrome</a>, <a href="/maloja-wrapped">maloja</a>, <a href="/koito-wrapped">koito</a>, <a href="/rocksky-wrapped">rocksky</a>. same poster, different source. more on that in <a href="/spotify-wrapped-alternative">spotify wrapped alternative</a>.
+        </p>
+        <p>
+          not affiliated with jellyfin or spotify. just a fan project by <a href="https://devmatei.com" rel="noopener noreferrer" target="_blank">devmatei</a>.
+        </p>
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <p>made by <a href="https://devmatei.com" target="_blank" rel="noopener noreferrer author">matei</a>, agpl on <a href="https://github.com/DevMatei/make-a-wrapped" target="_blank" rel="noopener noreferrer">github</a>, hang out on <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a>, <a href="https://ko-fi.com/F1F016B4WM" target="_blank" rel="noopener noreferrer">support it on ko-fi</a> or <a href="https://sponsor.devmatei.com/" target="_blank" rel="noopener">advertise here</a>. not affiliated with spotify, listenbrainz, last.fm, libre.fm, navidrome, jellyfin, maloja, koito, rocksky, sonosphere or musicbrainz.</p>
+    </footer>
+
+    <script async src="https://sponsor.devmatei.com/embed/ad.js"></script>
+  </body>
+</html>

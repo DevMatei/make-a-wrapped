@@ -1,4 +1,4 @@
-name: Deploy ghcr.io image
+name: Test and deploy ghcr.io image
 
 on:
   push:
@@ -13,7 +13,31 @@ on:
       - develop
 
 jobs:
+  Test:
+    runs-on: ubuntu-24.04
+    # same base image as the dockerfile, so the artwork sandbox behaves like it does in production
+    container:
+      image: python:3.14-slim
+      # let bwrap set up its sandbox, otherwise the sanitizer falls back and the sandbox test fails
+      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add SYS_ADMIN
+    steps:
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends bubblewrap nodejs npm fonts-noto-cjk git
+      - name: Checkout Code
+        uses: actions/checkout@v5
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          npm ci --omit=dev --no-audit --no-fund
+      - name: Run tests
+        run: python -m unittest discover -s wrapped_fm/tests -t .
+      - name: Check frontend scripts parse
+        run: for f in static/js/*.js static/js/*/*.js scripts/*.mjs; do node --check "$f" || exit 1; done
+
   Deploy:
+    needs: Test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     permissions:
@@ -51,8 +75,11 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   Preview:
+    needs: Test
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-22.04
     permissions:
@@ -88,6 +115,7 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
       - name: Comment preview image
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
