@@ -8,17 +8,18 @@ function getRangeWindow(range) {
   return { start: range.startTs * 1000, end: range.endTs * 1000 };
 }
 
+// meta.artist is the display string ("A • B • C") on songs with several artists,
+// so count the individual participants first or every combo becomes its own artist
 function collectArtists(meta) {
-  const artist = meta.artist || '';
-  if (artist) {
-    return [{ id: meta.artistId || '', name: artist }];
-  }
   const participants = meta.participants || {};
-  const list = Array.isArray(participants.artist) && participants.artist.length
-    ? participants.artist
-    : null;
-  if (list) {
-    return list.map((entry) => ({ id: entry.id || '', name: entry.name || '' }));
+  const list = Array.isArray(participants.artist)
+    ? participants.artist.filter((entry) => entry && entry.name)
+    : [];
+  if (list.length) {
+    return list.map((entry) => ({ id: entry.id || '', name: entry.name }));
+  }
+  if (meta.artist) {
+    return [{ id: meta.artistId || '', name: meta.artist }];
   }
   return [{ id: '', name: '' }];
 }
