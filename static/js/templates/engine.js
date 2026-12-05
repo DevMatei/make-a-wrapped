@@ -374,6 +374,67 @@ function drawElements(ctx, template, data) {
   }
 }
 
+// one entry per list item: where it starts and the lines to draw. with wrap on, a long
+// name can take two lines, and the whole list shrinks a bit so it stays in the same space
+function layoutList(ctx, element, list, align, maxWidth) {
+  const font = element.font || { weight: 700, size: 48, family: 'Nunito' };
+  const size = Number.isFinite(font.size) ? font.size : 48;
+  if (!element.wrap || !list.length) {
+    return layoutListAt(ctx, element, list, align, maxWidth, 1);
+  }
+  const lineHeight = Number.isFinite(element.lineHeight) ? element.lineHeight : 72;
+  const budget = list.length * lineHeight;
+  for (let scale = 1; scale >= 0.7; scale -= 0.02) {
+    ctx.font = fontString(font, Math.round(size * scale));
+    const layout = layoutListAt(ctx, element, list, align, maxWidth, scale);
+    if (layout.height <= budget + 0.5) {
+      return layout;
+    }
+  }
+  ctx.font = fontString(font);
+  return layoutListAt(ctx, { ...element, wrap: false }, list, align, maxWidth, 1);
+}
+
+function layoutListAt(ctx, element, list, align, maxWidth, scale) {
+  const lineHeight = (Number.isFinite(element.lineHeight) ? element.lineHeight : 72) * scale;
+  const size = element.font && Number.isFinite(element.font.size) ? element.font.size : 48;
+  const wrapStep = Math.round(size * scale * 1.1);
+  const y = Number.isFinite(element.y) ? element.y : 0;
+  const prefix = element.prefix !== false;
+  const separator = typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. ';
+  // digits aren't the same width, so line the names up after the widest number
+  const column = prefix && align === 'left'
+    ? Math.max(0, ...list.map((_, index) => ctx.measureText(`${index + 1}${separator}`).width))
+    : 0;
+  let offset = 0;
+  const rows = list.map((item, index) => {
+    const value = typeof item === 'string' ? item : '';
+    const numberText = `${index + 1}${separator}`;
+    const inline = prefix && !column;
+    const available = Math.max(0, maxWidth - (column || (inline ? ctx.measureText(numberText).width : 0)));
+    let lines = [ellipsize(ctx, value, available)];
+    if (element.wrap && available > 0 && ctx.measureText(value).width > available) {
+      const words = wrapText(ctx, value, available);
+      lines = words.length > 1
+        ? [ellipsize(ctx, words[0], available), ellipsize(ctx, words.slice(1).join(' '), available)]
+        : lines;
+    }
+    if (inline) {
+      lines[0] = `${numberText}${lines[0]}`;
+    }
+    const row = {
+      y: y + index * lineHeight + offset,
+      number: column ? numberText.trimEnd() : '',
+      indent: column,
+      lines,
+      wrapStep,
+    };
+    offset += (lines.length - 1) * wrapStep;
+    return row;
+  });
+  return { rows, height: list.length * lineHeight + offset, font: ctx.font };
+}
+
 function drawElement(ctx, template, element, data) {
   const font = element.font || { weight: 700, size: 48, family: 'Nunito' };
   const color = resolveColor(template, element.color);
@@ -396,32 +457,13 @@ function drawElement(ctx, template, element, data) {
     ctx.fillText(typeof element.text === 'string' ? element.text : '', x, y);
   } else if (element.kind === 'list') {
     const items = resolveSlotDisplay(data, element.slot);
-    const lineHeight = Number.isFinite(element.lineHeight) ? element.lineHeight : 72;
-    const prefix = element.prefix !== false;
-    const list = Array.isArray(items) ? items : [];
-    const separator = typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. ';
-    // digits aren't the same width, so line the names up after the widest number
-    const column = prefix && align === 'left'
-      ? Math.max(0, ...list.map((_, index) => ctx.measureText(`${index + 1}${separator}`).width))
-      : 0;
-    list.forEach((item, index) => {
-      const value = typeof item === 'string' ? item : '';
-      let label = value;
-      if (column) {
-        const rowY = y + index * lineHeight;
-        ctx.fillText(`${index + 1}${separator}`.trimEnd(), x, rowY);
-        ctx.fillText(ellipsize(ctx, value, Math.max(0, maxWidth - column)), x + column, rowY);
-        return;
+    const layout = layoutList(ctx, element, Array.isArray(items) ? items : [], align, maxWidth);
+    ctx.font = layout.font;
+    layout.rows.forEach((row) => {
+      if (row.number) {
+        ctx.fillText(row.number, x, row.y);
       }
-      if (prefix) {
-        const prefixText = `${index + 1}${separator}`;
-        const prefixWidth = ctx.measureText(prefixText).width;
-        const availableWidth = Math.max(0, maxWidth - prefixWidth);
-        label = `${prefixText}${ellipsize(ctx, value, availableWidth)}`;
-      } else {
-        label = ellipsize(ctx, value, maxWidth);
-      }
-      ctx.fillText(label, x, y + index * lineHeight);
+      row.lines.forEach((line, lineIndex) => ctx.fillText(line, x + row.indent, row.y + lineIndex * row.wrapStep));
     });
   } else {
     const value = resolveSlotDisplay(data, element.slot);
