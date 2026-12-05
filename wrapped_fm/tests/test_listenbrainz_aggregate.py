@@ -97,3 +97,56 @@ class ListenBrainzAggregationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DAY = 86400
+YEAR_START = int(_dt.datetime(2026, 1, 1, tzinfo=_dt.timezone.utc).timestamp())
+YEAR_END = int(_dt.datetime(2027, 1, 1, tzinfo=_dt.timezone.utc).timestamp())
+NOW = YEAR_START + 300 * DAY
+
+
+def _activity(start, days, step, count, to_ts):
+    # lb's buckets end one second before the next one starts
+    items = [{"from_ts": start + i * step, "to_ts": start + (i + 1) * step - 1, "listen_count": count} for i in range(days)]
+    return {"from_ts": start, "to_ts": to_ts, "listening_activity": items}
+
+
+class ListeningActivityCoverageTests(unittest.TestCase):
+    def count(self, payloads, walked=10):
+        resolved = date_range.DateRange(
+            preset="this_year", label="2026", kind="year", start_ts=YEAR_START, end_ts=YEAR_END,
+            lb_range="this_year", lastfm_period=None, is_custom=False,
+        )
+        windows = []
+
+        def aggregate(username, window, service):
+            windows.append((window.start_ts, window.end_ts))
+            return SimpleNamespace(total_listen_count=walked)
+
+        with patch.object(listenbrainz, "_fetch_activity", side_effect=lambda u, r, s: payloads.get(r, {})), \
+                patch.object(listenbrainz, "_aggregate_listens_in_range", side_effect=aggregate), \
+                patch.object(listenbrainz.time, "time", return_value=NOW):
+            return listenbrainz._count_listens_in_range("user", resolved, ("this_year",), "listenbrainz"), windows
+
+    def test_stale_year_stats_are_filled_from_fresh_daily_stats(self):
+        stale_until = YEAR_START + 200 * DAY
+        fresh_from = YEAR_START + 240 * DAY
+        payloads = {
+            "this_year": _activity(YEAR_START, 10, 20 * DAY, 100, stale_until),
+            "month": _activity(fresh_from, 58, DAY, 5, fresh_from + 58 * DAY),
+            "this_month": _activity(fresh_from + 30 * DAY, 29, DAY, 5, fresh_from + 59 * DAY),
+        }
+        total, windows = self.count(payloads)
+        self.assertEqual(windows, [(stale_until, fresh_from), (fresh_from + 59 * DAY, NOW + 1)])
+        self.assertEqual(total, 10 * 100 + 59 * 5 + 2 * 10)
+
+    def test_fresh_stats_are_skipped_when_the_year_is_up_to_date(self):
+        payloads = {"this_year": _activity(YEAR_START, 300, DAY, 1, NOW - 600)}
+        total, windows = self.count(payloads)
+        self.assertEqual(windows, [])
+        self.assertEqual(total, 300)
+
+    def test_a_messy_map_walks_at_most_a_few_gaps(self):
+        items = [{"from_ts": YEAR_START + i * 2 * DAY, "to_ts": YEAR_START + i * 2 * DAY + DAY - 1, "listen_count": 1} for i in range(150)]
+        total, windows = self.count({"this_year": {"to_ts": NOW, "listening_activity": items}})
+        self.assertEqual(len(windows), listenbrainz._MAX_GAPS)
