@@ -17,6 +17,7 @@ data/template-uses.json
 data/template-uses.json.lock
 data/counters.db*
 data/cluster/
+data/art-cache/
 data/tmp-artwork/
 data/template-previews/
 data/track_lengths.db*

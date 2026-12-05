@@ -55,6 +55,9 @@ BADGE_CACHE_TTL = int(os.getenv("BADGE_CACHE_TTL", "21600"))
 BADGE_CACHE_SIZE = int(os.getenv("BADGE_CACHE_SIZE", "512"))
 IMAGE_CACHE_TTL = int(os.getenv("IMAGE_CACHE_TTL", "3600"))
 IMAGE_CACHE_MAX_BYTES = int(os.getenv("IMAGE_CACHE_MAX_BYTES", str(24 * 1024 * 1024)))
+ART_CACHE_DIR = Path(os.getenv("ART_CACHE_DIR", "data/art-cache"))
+ART_CACHE_MAX_BYTES = int(os.getenv("ART_CACHE_MAX_BYTES", str(256 * 1024 * 1024)))
+ART_CACHE_TTL = int(os.getenv("ART_CACHE_TTL", str(14 * 24 * 3600)))
 BADGE_SNAPSHOT_DIR = os.getenv("BADGE_SNAPSHOT_DIR", "data/badges")
 BADGE_SNAPSHOT_TTL_SECONDS = int(os.getenv("BADGE_SNAPSHOT_TTL_SECONDS", str(60 * 24 * 3600)))
 BADGE_SNAPSHOT_MAX_COUNT = int(os.getenv("BADGE_SNAPSHOT_MAX_COUNT", "20000"))
@@ -82,6 +85,8 @@ LIBREFM_USER_AGENT = os.getenv(
 LIBREFM_MIN_INTERVAL = float(os.getenv("LIBREFM_MIN_INTERVAL", "2.0"))
 # last.fm asks for about 5 requests a second per ip, shared by every worker on this box
 LASTFM_MIN_INTERVAL = float(os.getenv("LASTFM_MIN_INTERVAL", "0.2"))
+# last.fm asks for 5 calls a second averaged over 5 minutes, so short bursts are fine
+LASTFM_BURST = max(1, int(os.getenv("LASTFM_BURST", "8")))
 LIBREFM_DURATION_LOOKUP_LIMIT = int(os.getenv("LIBREFM_DURATION_LOOKUP_LIMIT", "3"))
 DEFAULT_RATE_LIMIT = os.getenv("APP_RATE_LIMIT", "90 per minute")
 STATS_RATE_LIMIT = os.getenv("APP_STATS_RATE_LIMIT", "45 per minute")

@@ -21,6 +21,7 @@ from .config import (
     HTTP_POOL_MAXSIZE,
     HTTP_TIMEOUT,
     LASTFM_API,
+    LASTFM_BURST,
     LASTFM_MIN_INTERVAL,
     LASTFM_USER_AGENT,
     LIBREFM_MIN_INTERVAL,
@@ -54,10 +55,13 @@ class _RatePacer:
 
 class _SharedRatePacer:
     """Like _RatePacer but the slots are shared by every worker through a lock file.
-    Callers that would wait longer than their budget are turned away instead of queuing."""
+    Callers that would wait longer than their budget are turned away instead of queuing.
+    burst lets that many calls go out at once when it's been quiet, the long run rate
+    stays one per min_interval."""
 
-    def __init__(self, name: str, min_interval: float) -> None:
+    def __init__(self, name: str, min_interval: float, burst: int = 1) -> None:
         self.min_interval = min_interval
+        self.allowance = max(0, burst - 1) * min_interval
         self._path = os.path.join(tempfile.gettempdir(), f"make-a-wrapped-pace-{name}")
         self._fallback = _RatePacer(min_interval)
 
@@ -74,7 +78,7 @@ class _SharedRatePacer:
             raw = os.pread(fd, 8, 0)
             slot = struct.unpack("d", raw)[0] if len(raw) == 8 else 0.0
             now = time.time()
-            delay = max(0.0, slot - now)
+            delay = max(0.0, slot - now - self.allowance)
             if budget is not None and delay > budget:
                 abort(503, description="The music service is busy right now. Try again in a minute.")
             os.pwrite(fd, struct.pack("d", max(now, slot) + self.min_interval), 0)
@@ -152,7 +156,8 @@ _configure_session(musicbrainz_session)
 
 cover_art_session = requests.Session()
 cover_art_session.headers.update({"User-Agent": LISTENBRAINZ_USER_AGENT})
-_configure_session(cover_art_session)
+# art is optional, so a slow or failing image host gets skipped instead of retried
+_configure_no_retry_session(cover_art_session)
 
 wikidata_session = requests.Session()
 wikidata_session.headers.update(
@@ -167,13 +172,14 @@ image_session.headers.update(
         "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     }
 )
-_configure_session(image_session)
+# art is optional, so a slow or failing image host gets skipped instead of retried
+_configure_no_retry_session(image_session)
 
 lastfm_session = requests.Session()
 lastfm_session.headers.update(
     {"User-Agent": LASTFM_USER_AGENT, "Accept": "application/json"}
 )
-_lastfm_pacer = _SharedRatePacer("lastfm", LASTFM_MIN_INTERVAL)
+_lastfm_pacer = _SharedRatePacer("lastfm", LASTFM_MIN_INTERVAL, LASTFM_BURST)
 lastfm_session._upstream_pacer = _lastfm_pacer
 _configure_session(lastfm_session)
 
