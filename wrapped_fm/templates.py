@@ -597,6 +597,68 @@ def approve_submission(submission_id: str) -> Dict[str, Any]:
     return library_payload
 
 
+def get_submission(submission_id: str) -> Optional[Dict[str, Any]]:
+    if not _SUBMISSION_ID_RE.match(submission_id or ""):
+        return None
+    return _read_json(os.path.join(TEMPLATE_SUBMISSION_DIR, f"{submission_id}.json"))
+
+
+def _review_log_path() -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(TEMPLATE_SUBMISSION_DIR)), "template-reviews.jsonl")
+
+
+def log_review(action: str, submission: Dict[str, Any], note: str = "", reviewer: str = "") -> None:
+    template = submission.get("template") or {}
+    creator = submission.get("creator") or {}
+    entry = {
+        "action": action,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "slug": template.get("slug"),
+        "name": template.get("name"),
+        "creator": creator.get("name"),
+        "creator_id": creator.get("id"),
+        "note": _safe_string(note, 300),
+        "by": _safe_string(reviewer, 64),
+    }
+    try:
+        with _store_lock, open(_review_log_path(), "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+    except OSError:
+        pass
+
+
+def recent_reviews(limit: int = 20) -> List[Dict[str, Any]]:
+    try:
+        with open(_review_log_path(), "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - 64 * 1024))
+            lines = handle.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    entries = []
+    for line in reversed(lines):
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            continue
+        if len(entries) >= limit:
+            break
+    return entries
+
+
+def creator_counts() -> Dict[str, int]:
+    counts: Dict[str, int] = {}
+    for name in _list_json(TEMPLATE_LIBRARY_DIR):
+        creator = (_read_json(os.path.join(TEMPLATE_LIBRARY_DIR, name)) or {}).get("creator") or {}
+        if creator.get("id"):
+            counts[creator["id"]] = counts.get(creator["id"], 0) + 1
+    return counts
+
+
+def slug_taken(slug: str) -> bool:
+    return bool(slug) and _slug_taken(slug)
+
+
 def reject_submission(submission_id: str) -> None:
     path = os.path.join(TEMPLATE_SUBMISSION_DIR, f"{submission_id}.json")
     with _store_lock:

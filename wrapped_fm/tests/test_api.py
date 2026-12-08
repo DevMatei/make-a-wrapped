@@ -44,6 +44,7 @@ class WrappedApiTests(ApiTestCase):
         return (
             self.patch(api, "get_top_artists_payload", return_value=[{"artist_name": str(i)} for i in range(count)]),
             self.patch(api, "get_top_tracks_payload", return_value=[{"track_name": str(i)} for i in range(count)]),
+            self.patch(api, "get_top_releases_payload", return_value=[{"release_name": str(i)} for i in range(count)]),
             self.patch(api, "estimate_total_listen_minutes", return_value="42"),
             self.patch(api, "get_top_genre", return_value="Rock"),
         )
@@ -123,7 +124,7 @@ class WrappedApiTests(ApiTestCase):
         self.assertNotIn("private image bytes", logs.output[0])
 
     def test_provider_source_uses_listenbrainz_and_limit(self):
-        artists, tracks, _, _ = self.mock_listenbrainz(count=10)
+        artists, tracks, _, _, _ = self.mock_listenbrainz(count=10)
         artwork = self.patch(api, "_provider_artwork", return_value=None)
 
         for limit, expected in ((None, 5), (8, 8)):

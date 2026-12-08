@@ -37,4 +37,7 @@ ENV WEB_CONCURRENCY=2 \
     MALLOC_ARENA_MAX=2 \
     PYTHONUNBUFFERED=1
 
+ARG APP_VERSION=unknown
+ENV APP_VERSION=${APP_VERSION}
+
 CMD ["gunicorn", "--worker-class", "gthread", "--threads", "16", "--backlog", "512", "--max-requests", "5000", "--max-requests-jitter", "500", "-b", "0.0.0.0:8000", "--timeout", "180", "wrapped-fm:app"]

@@ -121,6 +121,8 @@ TEMPLATE_CATALOG_TTL = max(0.0, float(os.getenv("TEMPLATE_CATALOG_TTL", "30")))
 TEMPLATE_OFFICIAL_DIR = Path(__file__).resolve().parent.parent / "static" / "templates"
 TEMPLATE_ASSET_MAX_BYTES = int(os.getenv("TEMPLATE_ASSET_MAX_BYTES", str(10 * 1024 * 1024)))
 TEMPLATE_REVIEW_KEY = os.getenv("TEMPLATE_REVIEW_KEY")
+DISCORD_WEBHOOK_URL = (os.getenv("DISCORD_WEBHOOK_URL") or "").strip()
+DISCORD_MENTION = os.getenv("DISCORD_MENTION", "@here").strip()
 API_STATS_CLIENTS = frozenset(
     value.strip().lower()
     for value in os.getenv("APP_STATS_API_CLIENTS", "").split(",")

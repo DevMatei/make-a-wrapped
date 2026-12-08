@@ -17,6 +17,8 @@ from requests.adapters import HTTPAdapter
 from requests.exceptions import RequestException
 from urllib3.util.retry import Retry
 
+from . import node_stats
+
 from .config import (
     HTTP_POOL_MAXSIZE,
     HTTP_TIMEOUT,
@@ -255,6 +257,7 @@ def request_with_handling(
             )
         except RequestException as exc:
             last_exc = exc
+            node_stats.record_upstream(url, None, 0.0)
             if attempts >= 3:
                 abort(502, description=f"Upstream request failed: {last_exc}")
             attempts += 1
@@ -272,3 +275,11 @@ def request_with_handling(
             _pace(session, pace_budget)
             continue
         return response
+
+
+def _track_upstream(response: RequestsResponse, *args, **kwargs) -> None:
+    node_stats.record_upstream(response.url, response.status_code, response.elapsed.total_seconds())
+
+
+for _session in [value for value in list(globals().values()) if isinstance(value, requests.Session)]:
+    _session.hooks["response"].append(_track_upstream)

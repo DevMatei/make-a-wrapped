@@ -10,6 +10,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import node_stats
+
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -115,11 +117,18 @@ class RenderPool:
                 except OSError as error:
                     process = None
                     raise RenderUnavailable("node could not be started") from error
+            started = time.perf_counter()
             try:
-                return process.render(payload, timeout)
+                body = process.render(payload, timeout)
             except (RenderTimeout, RenderUnavailable):
+                node_stats.record_render(time.perf_counter() - started, False)
                 process.kill()
                 process = None
                 raise
+            except RenderFailed:
+                node_stats.record_render(time.perf_counter() - started, False)
+                raise
+            node_stats.record_render(time.perf_counter() - started, True)
+            return body
         finally:
             self._idle.put(process)

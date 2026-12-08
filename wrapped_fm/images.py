@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from werkzeug.exceptions import HTTPException
 
 from .cache import TTLCache
+from . import node_stats
 from .config import (
     ART_CACHE_DIR,
     ART_CACHE_MAX_BYTES,
@@ -326,16 +327,22 @@ def _write_disk_art(key: tuple, art: Tuple[str, bytes]) -> None:
 def _cached_art(key: tuple, download: Callable[[], Optional[Tuple[str, bytes]]]) -> Optional[Tuple[str, bytes]]:
     # memory first, then disk, so covers survive restarts and the slow archive.org
     # download only happens once per album
+    loaded = []
+
     def load():
         art = _read_disk_art(key)
         if art:
+            loaded.append("art from disk")
             return art
         art = download()
+        loaded.append("art downloaded" if art else "art missing")
         if art:
             _write_disk_art(key, art)
         return art
 
-    return image_bytes_cache.get_or_compute(key, load)
+    art = image_bytes_cache.get_or_compute(key, load)
+    node_stats.record_event(loaded[0] if loaded else "art from memory")
+    return art
 
 
 def _download_artist_image(artist_mbid: str) -> Optional[Tuple[str, bytes]]:

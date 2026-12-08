@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import requests
+from flask import has_request_context, request
 
 from . import cluster
 from .config import (
@@ -39,6 +40,8 @@ WRAPPED = "wrapped"
 TEMPLATE_PREFIX = "template:"
 SERVICE_PREFIX = "wrapped:"
 GENERATION_PREFIX = "generation:"
+COUNTRY_PREFIX = "audience:country:"
+DEVICE_PREFIX = "audience:device:"
 SERVICES = ("listenbrainz", "sonosphere", "lastfm", "librefm", "navidrome", "jellyfin", "maloja", "koito", "rocksky", "custom")
 
 _METRIC_RE = re.compile(r"^[a-z0-9][a-z0-9:_-]{0,79}$")
@@ -179,7 +182,30 @@ def record_generation(
         increment(f"{GENERATION_PREFIX}template:{template_slug}")
     if channel == "api" and client:
         increment(f"{GENERATION_PREFIX}client:{client}")
+    if has_request_context():
+        country, device = audience(request.headers)
+        increment(f"{COUNTRY_PREFIX}{country}")
+        increment(f"{DEVICE_PREFIX}{device}")
     return total
+
+
+def audience(headers) -> Tuple[str, str]:
+    """Only the country cloudflare already worked out and a rough device kind. nothing per person."""
+    country = (headers.get("CF-IPCountry") or "").strip().lower()
+    if not re.fullmatch(r"[a-z]{2}", country) or country in ("xx", "t1"):
+        country = "unknown"
+    agent = (headers.get("User-Agent") or "").lower()
+    if "okhttp" in agent or "dalvik" in agent:
+        device = "android-app"
+    elif "cfnetwork" in agent or "darwin" in agent:
+        device = "ios-app"
+    elif not agent or any(word in agent for word in ("curl", "python", "go-http", "node", "axios", "wget")):
+        device = "script"
+    elif any(word in agent for word in ("iphone", "ipad", "android", "mobile")):
+        device = "phone"
+    else:
+        device = "desktop"
+    return country, device
 
 
 def read_stats(days: int = 30) -> Dict[str, object]:

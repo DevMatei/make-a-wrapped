@@ -5,42 +5,170 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <meta name="robots" content="noindex, nofollow">
-    <title>review desk - make a wrapped</title>
+    <title>admin - make a wrapped</title>
     <meta name="theme-color" content="#15121f">
     <meta name="color-scheme" content="dark">
     <script>try{var t=localStorage.getItem('wrapped-theme');document.documentElement.dataset.theme=/^(lavender|mint|sunset)$/.test(t)?t:'lavender'}catch(e){document.documentElement.dataset.theme='lavender'}</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Geist:wght@400;500;600;700;800;900&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Geist:wght@400;500;600;700;800;900&family=Geist+Mono:wght@400;500;600&display=swap">
     <link rel="icon" type="image/svg+xml" href="favicon-lavender.svg">
     <link rel="stylesheet" href="style.css">
     <script type="module" src="js/site.js"></script>
     <script type="module" src="js/admin.js"></script>
   </head>
-  <body>
+  <body class="adm-body">
     <header class="topline">
-      <a href="/">make a wrapped</a> <span aria-hidden="true">/</span> <span aria-current="page">review desk</span>
+      <a href="/">make a wrapped</a> <span aria-hidden="true">/</span> <span aria-current="page">admin</span>
     </header>
-    <main class="page">
-      <header class="page-head">
-        <div>
-          <h1>review desk</h1>
-          <p>someone made a template. give it a quick once-over before it hits the library.</p>
+    <main class="page adm">
+      <form class="adm-login" id="adm-login" hidden>
+        <h1>sign in</h1>
+        <div class="adm-login__fields" id="adm-login-account">
+          <label for="adm-login-name">name</label>
+          <input id="adm-login-name" type="text" autocomplete="username" autocapitalize="off" spellcheck="false">
+          <label for="adm-login-password">password</label>
+          <input id="adm-login-password" type="password" autocomplete="current-password">
         </div>
-      </header>
-
-      <section class="admin-connect">
-        <label class="label" for="admin-key">admin key</label>
-        <div class="admin-connect__row">
-          <input id="admin-key" type="password" placeholder="TEMPLATE_REVIEW_KEY from your .env" autocomplete="off">
-          <button type="button" class="btn" id="admin-connect">connect</button>
-          <button type="button" class="btn btn--ghost" id="admin-refresh" hidden>refresh</button>
+        <div class="adm-login__fields" id="adm-login-key" hidden>
+          <label for="admin-key">admin key</label>
+          <input id="admin-key" type="password" placeholder="TEMPLATE_REVIEW_KEY" autocomplete="off">
         </div>
-        <p class="admin-connect__status" id="admin-status" role="status" aria-live="polite" hidden></p>
-      </section>
+        <button type="submit" class="btn">sign in</button>
+        <button type="button" class="adm-link" id="adm-login-switch">use the admin key instead</button>
+        <p class="adm-status" id="adm-login-status" role="status" aria-live="polite"></p>
+      </form>
 
-      <p class="admin-empty" id="admin-empty" hidden>connect to see the queue. no key, no look.</p>
-      <section class="admin-list" id="admin-list"></section>
+      <form class="adm-login" id="adm-invite" hidden>
+        <h1 id="adm-invite-title">set your password</h1>
+        <p class="adm-muted" id="adm-invite-who"></p>
+        <label for="adm-invite-password">password</label>
+        <input id="adm-invite-password" type="password" autocomplete="new-password" minlength="10">
+        <label for="adm-invite-repeat">same again</label>
+        <input id="adm-invite-repeat" type="password" autocomplete="new-password" minlength="10">
+        <button type="submit" class="btn">save and sign in</button>
+        <p class="adm-status" id="adm-invite-status" role="status" aria-live="polite"></p>
+      </form>
+
+      <div class="adm-shell" id="adm-shell" hidden>
+        <div class="adm-bar">
+          <nav class="adm-tabs" aria-label="admin sections">
+            <a href="#usage" class="adm-tab" data-tab="usage" data-needs="stats">usage</a>
+            <a href="#nodes" class="adm-tab" data-tab="nodes" data-needs="stats">nodes</a>
+            <a href="#templates" class="adm-tab" data-tab="templates" data-needs="review">templates <span class="adm-count" id="adm-pending-count" hidden></span></a>
+            <a href="#accounts" class="adm-tab" data-tab="accounts" data-needs="accounts">accounts</a>
+            <a href="#settings" class="adm-tab" data-tab="settings">settings</a>
+          </nav>
+          <div class="adm-bar__right">
+            <div class="adm-health" id="adm-health"></div>
+            <span class="adm-muted" id="adm-whoami"></span>
+            <button type="button" class="adm-link" id="adm-logout">sign out</button>
+          </div>
+        </div>
+        <p class="adm-status" id="admin-status" role="status" aria-live="polite" hidden></p>
+
+        <section class="adm-panel" data-panel="usage" hidden>
+          <div class="adm-panel__head">
+            <div class="adm-seg" id="adm-window" role="group" aria-label="time window">
+              <button type="button" data-window="today">today</button>
+              <button type="button" data-window="7d" aria-pressed="true">7 days</button>
+              <button type="button" data-window="30d">30 days</button>
+            </div>
+            <span class="adm-muted adm-panel__note">counts only, nothing per person. utc days.</span>
+          </div>
+          <div class="adm-figures" id="adm-figures"></div>
+          <div class="adm-chart" id="adm-chart"></div>
+          <div class="adm-breakdowns" id="adm-usage"></div>
+        </section>
+
+        <section class="adm-panel" data-panel="nodes" hidden>
+          <div class="adm-panel__head">
+            <span class="adm-muted" id="adm-updated"></span>
+            <button type="button" class="adm-link" id="adm-nodes-refresh">refresh</button>
+          </div>
+          <div class="adm-nodes" id="adm-nodes"></div>
+        </section>
+
+        <section class="adm-panel" data-panel="templates" hidden>
+          <div class="adm-review">
+            <div class="adm-review__queue">
+              <div class="adm-panel__head">
+                <h2 id="adm-queue-title">waiting</h2>
+                <button type="button" class="adm-link" id="admin-refresh">refresh</button>
+              </div>
+              <div class="adm-queue" id="admin-list"></div>
+            </div>
+            <aside class="adm-review__log">
+              <h2>recent decisions</h2>
+              <ol class="adm-log" id="adm-log"></ol>
+            </aside>
+          </div>
+        </section>
+
+        <section class="adm-panel" data-panel="accounts" hidden>
+          <div class="adm-accounts">
+            <div class="adm-settings">
+              <h2>people</h2>
+              <table class="adm-table adm-people" id="adm-people"></table>
+              <ul class="adm-invites" id="adm-invites"></ul>
+            </div>
+            <form class="adm-settings" id="adm-invite-form">
+              <h2>add someone</h2>
+              <p class="adm-muted">makes a one time link that works for 48 hours. send it to them and they pick their own password, you never see it.</p>
+              <label for="adm-new-name">name</label>
+              <input id="adm-new-name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ethan">
+              <label for="adm-new-role">role</label>
+              <select id="adm-new-role">
+                <option value="admin">admin: stats, templates, send discord tests</option>
+                <option value="reviewer">reviewer: templates only</option>
+                <option value="owner">owner: everything, including accounts and the webhook</option>
+              </select>
+              <div class="adm-settings__actions">
+                <button type="submit" class="btn">make link</button>
+              </div>
+              <div class="adm-link-out" id="adm-link-out" hidden>
+                <input type="text" readonly id="adm-link-value">
+                <button type="button" class="btn btn--ghost" id="adm-link-copy">copy</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section class="adm-panel" data-panel="settings" hidden>
+          <form class="adm-settings" id="adm-password" hidden>
+            <h2>your password</h2>
+            <label for="adm-pw-current">current password</label>
+            <input id="adm-pw-current" type="password" autocomplete="current-password">
+            <label for="adm-pw-new">new password</label>
+            <input id="adm-pw-new" type="password" autocomplete="new-password" minlength="10">
+            <span class="adm-muted">at least 10 characters. changing it signs you out everywhere else.</span>
+            <div class="adm-settings__actions">
+              <button type="submit" class="btn">change it</button>
+            </div>
+          </form>
+          <form class="adm-settings" id="adm-discord" data-needs="discord">
+            <h2>discord</h2>
+            <p class="adm-muted">new submissions, reviews, warnings, errors and a daily summary at 08:00 utc. saved on one node, the others pick it up within a few minutes.</p>
+            <p class="adm-settings__state" id="adm-discord-state"></p>
+            <label for="adm-discord-url">webhook url</label>
+            <input id="adm-discord-url" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/...">
+            <span class="adm-muted">leave empty to keep the current one.</span>
+            <label for="adm-discord-ping">who to ping on warnings and new templates</label>
+            <input id="adm-discord-ping" type="text" autocomplete="off" placeholder="@here, or role ids">
+            <span class="adm-muted">webhooks can only ping roles by id: turn on developer mode, then right click the role (like @maintainer or @admin) and copy its id. separate several with spaces. empty means no ping.</span>
+            <div class="adm-settings__actions">
+              <button type="submit" class="btn">save</button>
+              <button type="button" class="btn btn--ghost" id="adm-discord-test">send a test</button>
+              <button type="button" class="adm-link" id="adm-discord-clear">remove webhook</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <dialog class="adm-lightbox" id="adm-lightbox">
+        <canvas id="adm-lightbox-canvas"></canvas>
+        <button type="button" class="adm-lightbox__close" id="adm-lightbox-close" aria-label="close preview">close</button>
+      </dialog>
     </main>
   </body>
 </html>
