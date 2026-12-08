@@ -174,6 +174,22 @@ class WrappedApiTests(ApiTestCase):
         self.assertEqual(fetch_art.call_args_list[0].kwargs["service"], "lastfm")
         self.assertEqual(fetch_art.call_args_list[0].kwargs["preferred_source"], "release")
 
+    def test_resonus_gets_its_watermark_on_official_templates_only(self):
+        render = self.patch(api, "_render_image", return_value=b"generated image")
+        payload = {"data": {"artists": ["A"]}, "template": "black"}
+        cases = [
+            ("resonus header", {"X-Wrapped-Client": "Resonus"}, "official", "resonus"),
+            ("no header", {}, "official", None),
+            ("community template", {"X-Wrapped-Client": "resonus"}, "community", None),
+        ]
+        for name, headers, origin, expected in cases:
+            with self.subTest(name=name):
+                template = {**api.template_store.get_template("black"), "origin": origin}
+                with mock.patch.object(api.template_store, "get_template", return_value=template):
+                    response = self.client.post("/api/v1/wrapped", data=json.dumps(payload), content_type="application/json", headers=headers)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(render.call_args.kwargs.get("cobrand"), expected)
+
     def test_rejects_invalid_requests(self):
         oversized_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8 + (5000).to_bytes(4, "big") * 2
         oversized_artwork = "data:image/png;base64," + base64.b64encode(oversized_png).decode("ascii")

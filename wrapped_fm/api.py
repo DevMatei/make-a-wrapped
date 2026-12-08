@@ -810,8 +810,11 @@ def generate_wrapped_api() -> Response:
                 render_template["artwork"]["cropFocus"] = "center"
         # partner watermark only on official templates, community ones keep the normal mark
         cobrand = None
-        if source_info and source_info.get("provider") == "sonosphere" and selected_template.get("origin") == "official":
-            cobrand = "sonosphere"
+        if selected_template.get("origin") == "official":
+            if source_info and source_info.get("provider") == "sonosphere":
+                cobrand = "sonosphere"
+            elif request.headers.get("X-Wrapped-Client", "").strip().lower() == "resonus":
+                cobrand = "resonus"
         image_bytes = _render_image(render_template, data, image_data, output_format, cobrand=cobrand)
     finally:
         _render_slots.release()
