@@ -22,6 +22,7 @@ from flask import Blueprint, Response, abort, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from . import catalog
+from . import renderer
 from . import templates as template_store
 from .config import (
     API_STATS_CLIENTS,
@@ -87,6 +88,7 @@ PREVIEW_DATA = {
     "period": {"label": "Sample"},
 }
 _render_slots = threading.BoundedSemaphore(API_RENDER_CONCURRENCY)
+_render_pool = renderer.RenderPool(API_RENDER_CONCURRENCY)
 _render_waiters = threading.BoundedSemaphore(API_RENDER_QUEUE_LIMIT)
 _preview_locks: dict[str, threading.Lock] = {}
 _preview_locks_guard = threading.Lock()
@@ -728,33 +730,23 @@ def _render_image(
         "outputWidth": output_width,
         "cobrand": cobrand,
     }).encode("utf-8")
-    project_root = Path(__file__).resolve().parent.parent
-    renderer = project_root / "scripts" / "render-wrapped.mjs"
     try:
-        result = subprocess.run(
-            ["node", "--max-old-space-size=128", str(renderer)],
-            input=payload,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=project_root,
-            timeout=20,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+        image_bytes = _render_pool.render(payload, timeout=20)
+    except renderer.RenderTimeout:
         abort(503, description="The renderer timed out. Retry shortly.")
-    except OSError:
-        logger.exception("Node Canvas renderer could not be started")
+    except renderer.RenderUnavailable:
+        logger.exception("Node Canvas renderer is unavailable")
         abort(503, description="The image renderer is unavailable.")
-    if result.returncode:
-        error_text = result.stderr.decode("utf-8", errors="replace")[:1000]
+    except renderer.RenderFailed as error:
+        error_text = str(error)[:1000]
         if "exceeds the output size limit" in error_text:
             abort(413, description="Generated image exceeds the 12 MiB output limit.")
         logger.error("Canvas render failed: %s", error_text)
         abort(500, description="The Wrapped image could not be rendered.")
-    if not result.stdout:
+    if not image_bytes:
         logger.error("Canvas renderer returned an empty image")
         abort(500, description="The Wrapped image could not be rendered.")
-    return result.stdout
+    return image_bytes
 
 
 @bp.route("/wrapped", methods=["POST", "OPTIONS"])
@@ -818,8 +810,11 @@ def generate_wrapped_api() -> Response:
                 render_template["artwork"]["cropFocus"] = "center"
         # partner watermark only on official templates, community ones keep the normal mark
         cobrand = None
-        if source_info and source_info.get("provider") == "sonosphere" and selected_template.get("origin") == "official":
-            cobrand = "sonosphere"
+        if selected_template.get("origin") == "official":
+            if source_info and source_info.get("provider") == "sonosphere":
+                cobrand = "sonosphere"
+            elif request.headers.get("X-Wrapped-Client", "").strip().lower() == "resonus":
+                cobrand = "resonus"
         image_bytes = _render_image(render_template, data, image_data, output_format, cobrand=cobrand)
     finally:
         _render_slots.release()

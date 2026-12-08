@@ -753,6 +753,9 @@ function renderPropertiesPanel() {
     if (element.kind === 'slot' && element.slot === 'genre') {
       propertiesEl.appendChild(fieldToggle(element.wrap === true, 'wrap across lines', (value) => { element.wrap = value; markDirty(); }));
     }
+    if (element.kind === 'list') {
+      propertiesEl.appendChild(fieldToggle(element.wrap === true, 'wrap long names', (value) => { element.wrap = value; markDirty(); }));
+    }
     propertiesEl.appendChild(fieldNumber(element.maxWidth || 0, 'max width', (value) => { element.maxWidth = value; markDirty(); }));
     propertiesEl.appendChild(fieldNumber(element.minFontSize || 24, 'min font size', (value) => { element.minFontSize = value; markDirty(); }));
   }

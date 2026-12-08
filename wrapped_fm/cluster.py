@@ -7,6 +7,7 @@ node setup (no CLUSTER_SECRET) never makes any of these calls.
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import json
 import logging
@@ -41,8 +42,17 @@ _running: Dict[str, threading.Lock] = {}
 _running_guard = threading.Lock()
 
 OUTBOX_LIMIT = 500
+PUSH_OUTBOX_LIMIT = 2000
 PRIMARY_RETRY_AFTER = 30.0
+PEER_RETRY_AFTER = 30.0
+DOWN_STATUSES = {502, 503, 504, 521, 522, 523, 530}
 _primary_down_until = 0.0
+_peer_down_until: Dict[str, float] = {}
+_pushes_waiting: Optional[bool] = None
+
+
+class PeerDownError(requests.ConnectionError):
+    pass
 
 
 class PrimaryUnavailableError(Exception):
@@ -90,15 +100,33 @@ def _headers() -> Dict[str, str]:
     return {"Authorization": f"Bearer {CLUSTER_SECRET}", "X-Wrapped-Node": NODE_ID}
 
 
-def peer_get(base: str, path: str, **kwargs) -> requests.Response:
-    kwargs.setdefault("timeout", CLUSTER_TIMEOUT)
-    return requests.get(f"{base}{path}", headers=_headers(), **kwargs)
+def peer_is_down(base: str) -> bool:
+    return time.time() < _peer_down_until.get(base, 0.0)
 
 
-def peer_post(base: str, path: str, **kwargs) -> requests.Response:
+def _call_peer(method, base: str, path: str, allow_down: bool, **kwargs) -> requests.Response:
+    if not allow_down and peer_is_down(base):
+        raise PeerDownError(f"{base} is marked down")
     kwargs.setdefault("timeout", CLUSTER_TIMEOUT)
+    try:
+        response = method(f"{base}{path}", **kwargs)
+    except requests.RequestException:
+        _peer_down_until[base] = time.time() + PEER_RETRY_AFTER
+        raise
+    if response.status_code in DOWN_STATUSES:
+        _peer_down_until[base] = time.time() + PEER_RETRY_AFTER
+    else:
+        _peer_down_until.pop(base, None)
+    return response
+
+
+def peer_get(base: str, path: str, *, allow_down: bool = False, **kwargs) -> requests.Response:
+    return _call_peer(requests.get, base, path, allow_down, headers=_headers(), **kwargs)
+
+
+def peer_post(base: str, path: str, *, allow_down: bool = False, **kwargs) -> requests.Response:
     headers = {**(kwargs.pop("headers", None) or {}), **_headers()}
-    return requests.post(f"{base}{path}", headers=headers, **kwargs)
+    return _call_peer(requests.post, base, path, allow_down, headers=headers, **kwargs)
 
 
 def fetch_from_peers(path: str) -> Optional[requests.Response]:
@@ -106,6 +134,8 @@ def fetch_from_peers(path: str) -> Optional[requests.Response]:
     for base in peers():
         try:
             response = peer_get(base, path)
+        except PeerDownError:
+            continue
         except requests.RequestException as error:
             logger.warning("Peer %s unreachable for %s: %s", base, path, error)
             continue
@@ -114,20 +144,72 @@ def fetch_from_peers(path: str) -> Optional[requests.Response]:
     return None
 
 
+def _push_dir(base: str) -> Path:
+    return Path(CLUSTER_STATE_DIR) / "push" / hashlib.sha256(base.encode("utf-8")).hexdigest()[:12]
+
+
+def _queue_push(base: str, path: str, payload: Dict[str, Any]) -> None:
+    directory = _push_dir(base)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        if sum(1 for _ in directory.glob("*.json")) >= PUSH_OUTBOX_LIMIT:
+            return
+        name = hashlib.sha256(path.encode("utf-8")).hexdigest()[:24] + ".json"
+        tmp_path = directory / f".{name}.{os.getpid()}.tmp"
+        tmp_path.write_text(json.dumps({"path": path, "payload": payload}), encoding="utf-8")
+        os.replace(tmp_path, directory / name)
+        global _pushes_waiting
+        _pushes_waiting = True
+    except OSError as error:
+        logger.warning("Could not queue push to %s: %s", base, error)
+
+
+def _push(base: str, path: str, payload: Dict[str, Any]) -> bool:
+    try:
+        response = peer_post(base, path, json=payload)
+    except requests.RequestException:
+        return False
+    return response.status_code < 500
+
+
 def push_to_peers(path: str, payload: Dict[str, Any]) -> None:
-    """Best effort fire and forget POST to every peer."""
+    """POST to every peer in the background, queueing it for peers that are down."""
     targets = peers()
     if not targets:
         return
 
     def run() -> None:
         for base in targets:
-            try:
-                peer_post(base, path, json=payload)
-            except requests.RequestException as error:
-                logger.warning("Push to %s%s failed: %s", base, path, error)
+            if not _push(base, path, payload):
+                _queue_push(base, path, payload)
 
     threading.Thread(target=run, name="cluster-push", daemon=True).start()
+
+
+def flush_pushes() -> int:
+    waiting = 0
+    for base in peers():
+        for entry_path in sorted(_push_dir(base).glob("*.json")):
+            try:
+                entry = json.loads(entry_path.read_text(encoding="utf-8"))
+                path, payload = entry["path"], entry["payload"]
+            except (OSError, ValueError, KeyError, TypeError):
+                entry_path.unlink(missing_ok=True)
+                continue
+            if peer_is_down(base) or not _push(base, path, payload):
+                waiting += sum(1 for _ in _push_dir(base).glob("*.json"))
+                break
+            entry_path.unlink(missing_ok=True)
+    global _pushes_waiting
+    _pushes_waiting = waiting > 0
+    return waiting
+
+
+def pending_pushes() -> bool:
+    global _pushes_waiting
+    if _pushes_waiting is None:
+        _pushes_waiting = any(next(_push_dir(base).glob("*.json"), None) for base in peers())
+    return _pushes_waiting
 
 
 def _mark_primary_down() -> None:
@@ -279,3 +361,5 @@ def every(key: str, interval: float, job: Callable[[], Any]) -> None:
 def maybe_flush_outbox() -> None:
     if is_replica() and outbox_size():
         every("outbox", CLUSTER_SYNC_INTERVAL, flush_outbox)
+    if peers() and pending_pushes():
+        every("push", CLUSTER_SYNC_INTERVAL, flush_pushes)

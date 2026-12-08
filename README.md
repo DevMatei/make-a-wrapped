@@ -210,7 +210,9 @@ everything goes in `.env`. [`.env.example`](./.env.example) has the common ones 
 | `BADGE_CACHE_TTL`, `BADGE_CACHE_SIZE` | `21600` (6h), `512` | |
 | `BADGE_SNAPSHOT_DIR` | `data/badges` | navidrome badge snapshots |
 | `BADGE_SNAPSHOT_TTL_SECONDS`, `BADGE_SNAPSHOT_MAX_COUNT` | 60 days, `20000` | |
-| `TEMPLATE_REVIEW_KEY` | none | enables `/admin` and the review api. leave empty to disable moderation |
+| `TEMPLATE_REVIEW_KEY` | none | master key for `/admin`. sign in with it once, then make real accounts under accounts: each person gets a one time invite link and picks their own password. roles are owner (everything), admin (stats, templates) and reviewer (templates only). accounts live on the primary |
+| `DISCORD_WEBHOOK_URL` | none | posts new submissions, reviews, cluster problems, errors and warnings (5xx spikes, upstream 429s, io pressure, low disk or memory, failing renders, stuck outbox) and a daily summary at 08:00 utc. can also be set on the admin page. one node is enough, the others pick it up |
+| `DISCORD_MENTION` | `@here` | who gets pinged on warnings and new submissions. `@everyone`, `<@&role id>` or empty for no ping |
 | `TEMPLATE_LIBRARY_DIR` | `data/templates` | approved community templates |
 | `TEMPLATE_SUBMISSION_DIR`, `TEMPLATE_CREATOR_DIR`, `TEMPLATE_ASSET_DIR` | `data/template-*` | |
 | `TEMPLATE_ASSET_MAX_BYTES` | `10485760` (10 mb) | |
@@ -252,7 +254,28 @@ the primary owns template submissions, uploads and the review desk. what syncs:
 * **artwork and navidrome badges:** a box that doesn't have one asks the others
 * **templates:** approved templates and their images get copied from the primary. submissions and reviews on other boxes get forwarded to it. while the primary is down, submissions and image uploads get queued on the box that took them (`CLUSTER_STATE_DIR/outbox`) and sent over once the primary is back. reviews still need the primary
 
+* **badges and other pushes:** if a box is down when something gets pushed to it, the push waits in `CLUSTER_STATE_DIR/push` and goes out once it's back
+
+a box that stops answering (or comes back as a cloudflare 5xx page) gets skipped for 30 seconds, so nobody waits on the timeout while it's down for maintenance.
+
 boxes talk over `/internal/*` with the secret. nothing in there is useful to the public, so you can block that path at your proxy.
+
+#### checking that boxes match
+
+every box compares itself with its peers every 10 minutes and logs a warning when something differs (last result in `CLUSTER_STATE_DIR/check.json`). it looks at:
+
+* version and a hash of the code, so a box that missed an update shows up
+* roles: two primaries, or replicas pointing at different primaries
+* settings that change what people see: `APP_STATS_API_CLIENTS`, `SITE_URL`, rate limits, result limits, api urls, turnstile, navidrome auth. secret ones are only compared as salted hashes and never sent in plain text
+* whether api keys and tokens are set at all
+
+paths, concurrency, caches and timeouts can differ per box and aren't checked. to run it by hand:
+
+```bash
+python -m wrapped_fm.cluster_check
+```
+
+in docker that's `docker compose exec make-a-wrapped python -m wrapped_fm.cluster_check`. it exits with 1 if something differs. docker images get their version from the build, git checkouts from `git describe`.
 
 ## 🎨 templates (beta)
 
@@ -263,7 +286,7 @@ templates are small json documents: official ones live in `static/templates/`, a
 | [`/templates`](https://wrapped.devmatei.com/templates) | what templates are and how to use them |
 | [`/marketplace`](https://wrapped.devmatei.com/marketplace) | browse, search, filter by category, sort by featured/newest/popular, export as json, or "use this template" to jump into the generator |
 | [`/editor`](https://wrapped.devmatei.com/editor) | the visual editor. place and style text, lists, stats, background and artwork on a live canvas, then hit "use it" to keep it in your browser, or submit it for review |
-| `/admin` | moderation. submissions stay `pending_review` until a maintainer approves them |
+| `/admin` | needs `TEMPLATE_REVIEW_KEY`. template moderation (submissions stay `pending_review` until approved), usage across all nodes and live numbers per node: traffic, upstream apis, renders, load, io pressure, cluster state. usage is counts only: service, template, api client, country (from cloudflare's `CF-IPCountry`) and a rough device kind, never usernames or ips |
 
 creators are identified by a key kept in their browser (same idea as the navidrome badges), so you can submit as many templates as you want without an account, and nobody can casually claim to be you.
 

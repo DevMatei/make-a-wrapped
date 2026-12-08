@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import os
 import logging
 import socket
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from werkzeug.exceptions import HTTPException
 
 from .cache import TTLCache
+from . import node_stats
 from .config import (
+    ART_CACHE_DIR,
+    ART_CACHE_MAX_BYTES,
+    ART_CACHE_TTL,
     COVER_ART_API,
     COVER_ART_LOOKUP_LIMIT,
     IMAGE_CACHE_MAX_BYTES,
@@ -65,6 +74,10 @@ SAFE_IMAGE_HOST_SUFFIXES = (
 )
 SAFE_IMAGE_HOSTS = {"lastfm.freetls.fastly.net", "lastfm-img.freetls.fastly.net"}
 MAX_IMAGE_REDIRECTS = 3
+IMAGE_TIMEOUT = (5, 10)
+HOST_CHECK_TTL = 300
+# how many cover candidates to download at once, the first one with art wins
+COVER_ART_BATCH = 3
 
 
 class ImageQueueFullError(Exception):
@@ -123,7 +136,26 @@ def _url_is_allowed(url: str) -> bool:
     return _is_safe_image_host(parsed.hostname)
 
 
+_host_checks: Dict[str, Tuple[float, bool]] = {}
+_host_checks_lock = threading.Lock()
+
+
 def _host_resolves_publicly(host: str) -> bool:
+    # cover art hops through 2 or 3 hosts, no need to resolve each one on every image
+    now = time.monotonic()
+    with _host_checks_lock:
+        cached = _host_checks.get(host)
+    if cached and cached[0] > now:
+        return cached[1]
+    result = _resolve_publicly(host)
+    with _host_checks_lock:
+        if len(_host_checks) > 256:
+            _host_checks.clear()
+        _host_checks[host] = (now + HOST_CHECK_TTL, result)
+    return result
+
+
+def _resolve_publicly(host: str) -> bool:
     try:
         infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     except (OSError, UnicodeError):
@@ -157,12 +189,7 @@ def _safe_image_fetch(session, url: str):
     current_url = url
     for _ in range(MAX_IMAGE_REDIRECTS + 1):
         try:
-            response = request_with_handling(
-                session,
-                current_url,
-                timeout=15,
-                allow_redirects=False,
-            )
+            response = session.get(current_url, timeout=IMAGE_TIMEOUT, allow_redirects=False)
         except Exception as exc:
             logger.debug("image fetch failed: %s", exc)
             return None
@@ -235,10 +262,91 @@ image_bytes_cache = TTLCache(
 )
 
 
+_art_writes = 0
+_art_writes_lock = threading.Lock()
+
+
+def _art_path(key: tuple) -> Path:
+    return ART_CACHE_DIR / (hashlib.sha1(repr(key).encode("utf-8")).hexdigest() + ".art")
+
+
+def _read_disk_art(key: tuple) -> Optional[Tuple[str, bytes]]:
+    path = _art_path(key)
+    try:
+        if time.time() - path.stat().st_mtime > ART_CACHE_TTL:
+            return None
+        content_type, _, content = path.read_bytes().partition(b"\n")
+    except OSError:
+        return None
+    if not content:
+        return None
+    return content_type.decode("ascii", errors="ignore"), content
+
+
+def _prune_disk_art() -> None:
+    entries = []
+    now = time.time()
+    for path in ART_CACHE_DIR.glob("*.art"):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if now - stat.st_mtime > ART_CACHE_TTL:
+            path.unlink(missing_ok=True)
+        else:
+            entries.append((stat.st_mtime, stat.st_size, path))
+    total = sum(size for _, size, _ in entries)
+    for _, size, path in sorted(entries):
+        if total <= ART_CACHE_MAX_BYTES:
+            break
+        path.unlink(missing_ok=True)
+        total -= size
+
+
+def _write_disk_art(key: tuple, art: Tuple[str, bytes]) -> None:
+    global _art_writes
+    path = _art_path(key)
+    temp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        ART_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        temp.write_bytes(art[0].encode("ascii", errors="ignore") + b"\n" + art[1])
+        temp.replace(path)
+    except OSError:
+        temp.unlink(missing_ok=True)
+        return
+    with _art_writes_lock:
+        _art_writes += 1
+        prune = _art_writes % 100 == 1
+    if prune:
+        try:
+            _prune_disk_art()
+        except OSError:
+            logger.debug("art cache prune failed", exc_info=True)
+
+
+def _cached_art(key: tuple, download: Callable[[], Optional[Tuple[str, bytes]]]) -> Optional[Tuple[str, bytes]]:
+    # memory first, then disk, so covers survive restarts and the slow archive.org
+    # download only happens once per album
+    loaded = []
+
+    def load():
+        art = _read_disk_art(key)
+        if art:
+            loaded.append("art from disk")
+            return art
+        art = download()
+        loaded.append("art downloaded" if art else "art missing")
+        if art:
+            _write_disk_art(key, art)
+        return art
+
+    art = image_bytes_cache.get_or_compute(key, load)
+    node_stats.record_event(loaded[0] if loaded else "art from memory")
+    return art
+
+
 def _download_artist_image(artist_mbid: str) -> Optional[Tuple[str, bytes]]:
-    return image_bytes_cache.get_or_compute(
-        ("mb", artist_mbid), lambda: _download_artist_image_uncached(artist_mbid)
-    )
+    return _cached_art(("mb", artist_mbid), lambda: _download_artist_image_uncached(artist_mbid))
 
 
 def _download_artist_image_uncached(artist_mbid: str) -> Optional[Tuple[str, bytes]]:
@@ -363,7 +471,7 @@ def _download_lastfm_user_top_album_image(
 
 
 def _download_lastfm_artist_image(artist_name: str, artist_mbid: Optional[str], service: str = "lastfm") -> Optional[Tuple[str, bytes]]:
-    return image_bytes_cache.get_or_compute(
+    return _cached_art(
         ("lastfm", service, artist_name, artist_mbid),
         lambda: _download_lastfm_artist_image_uncached(artist_name, artist_mbid, service),
     )
@@ -374,16 +482,9 @@ def _download_lastfm_artist_image_uncached(artist_name: str, artist_mbid: Option
     if not provider.api_key or not artist_name:
         return None
 
-    payload = _fetch_lastfm_payload(
-        "artist.getinfo",
-        artist_name=artist_name,
-        artist_mbid=artist_mbid,
-        service=service,
-    )
-    artist_info = (payload or {}).get("artist") or {}
-    image_url = _select_lastfm_image(artist_info.get("image") or [])
-    if not image_url and artist_name:
-        image_url = _lookup_lastfm_album_image(artist_name, artist_mbid, service=service)
+    # last.fm's artist.getinfo only returns the placeholder star these days, so go
+    # straight to the artist's top album cover
+    image_url = _lookup_lastfm_album_image(artist_name, artist_mbid, service=service)
     if not image_url:
         return None
 
@@ -478,10 +579,9 @@ def _collect_cover_candidates(
 
 
 def _download_cover_art(release_mbid: str, caa_release_mbid: Optional[str]) -> Optional[Tuple[str, bytes]]:
-    return image_bytes_cache.get_or_compute(
-        ("caa", release_mbid, caa_release_mbid),
-        lambda: _download_cover_art_uncached(release_mbid, caa_release_mbid),
-    )
+    # keyed by the image that actually gets fetched, so the release and its caa release share it
+    identifier = caa_release_mbid or release_mbid
+    return _cached_art(("caa", identifier), lambda: _download_cover_art_uncached(release_mbid, caa_release_mbid))
 
 
 def _download_cover_art_uncached(release_mbid: str, caa_release_mbid: Optional[str]) -> Optional[Tuple[str, bytes]]:
@@ -489,12 +589,11 @@ def _download_cover_art_uncached(release_mbid: str, caa_release_mbid: Optional[s
         return None
 
     release_identifier = caa_release_mbid or release_mbid
-    # CAA only serves 250/500/1200 thumbnails
+    # CAA only serves 250/500/1200 thumbnails. a 404 means the release has no front
+    # cover at all, so the smaller sizes won't exist either
     endpoints = [
         f"{COVER_ART_API}/{release_identifier}/front-1200",
         f"{COVER_ART_API}/{release_identifier}/front-500",
-        f"{COVER_ART_API}/{release_identifier}/front-250",
-        f"{COVER_ART_API}/{release_identifier}/front",
     ]
 
     for url in endpoints:
@@ -502,7 +601,9 @@ def _download_cover_art_uncached(release_mbid: str, caa_release_mbid: Optional[s
         if response is None:
             continue
 
-        if response.status_code == 404 or response.status_code >= 500:
+        if response.status_code == 404:
+            return None
+        if response.status_code >= 500:
             continue
         if not response.ok:
             continue
@@ -515,6 +616,34 @@ def _download_cover_art_uncached(release_mbid: str, caa_release_mbid: Optional[s
             continue
         return content_type, content
 
+    return None
+
+
+_cover_executor = ThreadPoolExecutor(max_workers=max(1, IMAGE_CONCURRENCY) * COVER_ART_BATCH, thread_name_prefix="cover-art")
+
+
+def _first_cover_art(candidates: List[Tuple[str, Optional[str]]]) -> Optional[Tuple[str, bytes]]:
+    # a release and its caa release often point at the same image, only fetch it once
+    unique: List[Tuple[str, Optional[str]]] = []
+    seen = set()
+    for release_mbid, caa_release_mbid in candidates:
+        identifier = caa_release_mbid or release_mbid
+        if identifier and identifier not in seen:
+            seen.add(identifier)
+            unique.append((release_mbid, caa_release_mbid))
+    # archive.org takes a couple of seconds per image, so try a few at once and keep the
+    # best ranked one that has art
+    for start in range(0, len(unique), COVER_ART_BATCH):
+        batch = unique[start:start + COVER_ART_BATCH]
+        futures = [_cover_executor.submit(_download_cover_art, *pair) for pair in batch]
+        for future in futures:
+            try:
+                art = future.result()
+            except Exception as exc:
+                logger.debug("cover art download failed: %s", exc)
+                art = None
+            if art:
+                return art
     return None
 
 
@@ -569,11 +698,10 @@ def fetch_top_artist_image(
 
         for source in preference_order:
             if source == "release" and service in LB_COMPATIBLE_SERVICES:
-                for release_mbid, caa_release_mbid in _collect_cover_candidates(username, service=service, range_obj=range_obj):
-                    art = _download_cover_art(release_mbid, caa_release_mbid)
-                    if art:
-                        content_type, content = art
-                        return ImageResult(content_type or "image/jpeg", content, max(queue_position - 1, 0))
+                art = _first_cover_art(_collect_cover_candidates(username, service=service, range_obj=range_obj))
+                if art:
+                    content_type, content = art
+                    return ImageResult(content_type or "image/jpeg", content, max(queue_position - 1, 0))
             elif source == "release" and _is_lastfm_family(service):
                 art = _download_lastfm_user_top_album_image(username, service, range_obj=range_obj)
                 if art:

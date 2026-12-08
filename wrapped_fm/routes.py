@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Optional
 
 import requests
@@ -17,6 +18,7 @@ from flask import (
     Response,
     abort,
     current_app,
+    g,
     jsonify,
     request,
     send_file,
@@ -86,7 +88,7 @@ from .lastfm import (
     get_lastfm_top_genre,
     get_lastfm_top_tracks,
 )
-from . import cluster, metrics
+from . import admin_accounts, cluster, cluster_check, discord, metrics, node_stats
 from .koito import fetch_koito_stats, normalise_server_url as normalise_koito_url
 from .maloja import fetch_maloja_stats, normalise_server_url as normalise_maloja_url
 from .rocksky import fetch_rocksky_stats, normalise_handle as normalise_rocksky_handle
@@ -103,13 +105,26 @@ from .turnstile import require_turnstile
 
 
 logger = logging.getLogger("wrapped_fm")
+discord.install_error_handler()
 bp = Blueprint("wrapped_routes", __name__)
 SUBMISSION_ID_HEADER = "X-Wrapped-Submission-Id"
 
 
 @bp.before_app_request
 def _flush_queued_template_writes():
+    g.request_started = time.perf_counter()
     cluster.maybe_flush_outbox()
+    cluster_check.maybe_check()
+    node_stats.maybe_background()
+
+
+@bp.after_app_request
+def _count_request(response):
+    started = g.get("request_started")
+    if started is not None:
+        node_stats.record_request(request.path, response.status_code, time.perf_counter() - started, request.endpoint)
+    return response
+
 SUPPORTED_STATS_SERVICES = {"listenbrainz", "sonosphere", "lastfm", "librefm"}
 LASTFM_FAMILY_SERVICES = {"lastfm", "librefm"}
 # raster only, no SVG (can carry scripts and we serve it from our origin)
@@ -395,12 +410,15 @@ def _queue_for_primary(action: str, **kwargs) -> None:
 
 
 def _submit_template(payload, submission_id: Optional[str] = None) -> dict:
+    replay = bool(submission_id) and template_store.get_submission(submission_id) is not None
     try:
         submission = template_store.submit_template(payload, submission_id)
     except template_store.TemplateInvalidError as exc:
         abort(400, description=str(exc))
     except template_store.CreatorInvalidError as exc:
         abort(400, description=str(exc))
+    if not replay:
+        discord.template_submitted(submission, len(template_store.get_pending_submissions()))
     return {
         "ok": True,
         "submission_id": submission["submission_id"],
@@ -414,7 +432,7 @@ def _forward_to_primary(action: str, **kwargs) -> dict:
     except cluster.ForwardedError as exc:
         abort(exc.status, description=exc.description)
     except cluster.PrimaryUnavailableError:
-        abort(503, description="Reviews need the main node, and it's down right now. Try again once it's back.")
+        abort(503, description="This needs the main node, and it's down right now. Try again once it's back.")
 
 
 @bp.route("/api/templates/asset", methods=["POST"])
@@ -501,11 +519,31 @@ def _asset_from_primary(rel_path: str) -> bytes:
 REVIEW_KEY_HEADER = "X-Review-Key"
 
 
-def _check_review_key(token: str) -> None:
-    if not TEMPLATE_REVIEW_KEY:
-        abort(404, description="Template review is disabled.")
-    if not token or not hmac.compare_digest(token.encode(), TEMPLATE_REVIEW_KEY.encode()):
-        abort(401, description="Review key is required.")
+ADMIN_RATE_LIMIT = "30 per minute"
+
+
+def _is_master_key(token: str) -> bool:
+    return bool(TEMPLATE_REVIEW_KEY and token and hmac.compare_digest(token.encode(), TEMPLATE_REVIEW_KEY.encode()))
+
+
+def _require(token: str, permission: Optional[str] = None) -> dict:
+    if not TEMPLATE_REVIEW_KEY and not admin_accounts.has_accounts():
+        abort(404, description="Admin is disabled.")
+    user = {"name": "admin key", "role": "owner"} if _is_master_key(token) else admin_accounts.verify_session(token)
+    if not user:
+        abort(401, description="Sign in again.")
+    if permission and not admin_accounts.can(user["role"], permission):
+        abort(403, description="Your account can't do that.")
+    return user
+
+
+def _check_review_key(token: str) -> dict:
+    return _require(token, "review")
+
+
+def _forwards(token: str) -> bool:
+    # accounts live on the primary, a replica only answers for its own admin key
+    return cluster.is_replica() and not _is_master_key(token)
 
 
 @bp.route("/api/templates/review", methods=["POST"])
@@ -514,23 +552,148 @@ def review_templates_api() -> Response:
     auth = request.headers.get("Authorization", "")
     token = auth[7:].strip() if auth.startswith("Bearer ") else ""
     payload = request.get_json(silent=True) or {}
-    if cluster.is_replica():
-        # replicas don't hold the review key, the primary checks it
+    if _forwards(token):
         if not token:
-            abort(401, description="Review key is required.")
+            abort(401, description="Sign in again.")
         return jsonify(_forward_to_primary("review", json=payload, headers={REVIEW_KEY_HEADER: token}))
-    _check_review_key(token)
-    return jsonify(_review_templates(payload))
+    user = _check_review_key(token)
+    return jsonify(_review_templates(payload, user))
 
 
-def _review_templates(payload) -> dict:
+def _admin_token() -> str:
+    auth = request.headers.get("Authorization", "")
+    return auth[7:].strip() if auth.startswith("Bearer ") else ""
+
+
+def _discord_settings(payload) -> dict:
+    action = payload.get("action") if isinstance(payload, dict) else None
+    if action == "save":
+        url = payload.get("url")
+        if url is not None:
+            url = url.strip() if isinstance(url, str) else ""
+            if url and not discord.valid_url(url):
+                abort(400, description="That doesn't look like a discord webhook url.")
+            if discord.where_from() == "env":
+                abort(400, description="This node has DISCORD_WEBHOOK_URL in its env, change it there.")
+        mention = payload.get("mention")
+        if mention is not None:
+            mention = discord.parse_mention(mention if isinstance(mention, str) else "")
+            if mention is None:
+                abort(400, description="Pings can be @here, @everyone or role ids.")
+        discord.set_from_admin(url, mention)
+    elif action == "test":
+        status = discord.send_test()
+        if status is None:
+            abort(400, description="No webhook set, or discord couldn't be reached.")
+        if status >= 400:
+            abort(400, description=f"Discord answered {status}, the webhook might be deleted.")
+    url = discord.webhook_url()
+    return {
+        "set": bool(url),
+        "source": discord.where_from(),
+        "hint": f"...{url[-6:]}" if url else "",
+        "mention": discord.mention(),
+        "node": cluster.NODE_ID,
+    }
+
+
+def _admin_action(action: str, payload: dict, token: str) -> dict:
+    payload = payload if isinstance(payload, dict) else {}
+    text = lambda key: payload.get(key) if isinstance(payload.get(key), str) else ""
+    try:
+        if action == "login":
+            return admin_accounts.login(text("name"), text("password"))
+        if action == "invite-info":
+            return admin_accounts.invite_info(text("token"))
+        if action == "accept-invite":
+            result = admin_accounts.accept_invite(text("token"), text("password"))
+            if not result["reset"]:
+                discord.notify(f"new admin account: {result['name']}", f"joined as {result['role']}", color=discord.GREEN,
+                               link=discord.admin_link("accounts"))
+            return result
+        if action == "me":
+            user = _require(token)
+            return {**user, "can": sorted(admin_accounts.PERMISSIONS.get(user["role"], ())), "key": _is_master_key(token)}
+        if action == "password":
+            user = _require(token)
+            if _is_master_key(token):
+                abort(400, description="The admin key isn't an account, sign in with a name to change a password.")
+            return {"token": admin_accounts.change_password(user["name"], text("current"), text("password"))}
+        if action == "stats":
+            _require(token, "stats")
+            return node_stats.everything()
+        if action == "discord":
+            user = _require(token, "discord")
+            if payload.get("action") == "save" and not admin_accounts.can(user["role"], "discord-edit"):
+                abort(403, description="Only owners can change the webhook.")
+            return _discord_settings(payload)
+        if action == "accounts":
+            user = _require(token, "accounts")
+            what = text("action") or "list"
+            if what == "invite":
+                return admin_accounts.create_invite(text("name"), text("role") or "admin", user["name"])
+            if what == "role":
+                admin_accounts.set_role(text("name"), text("role"))
+            elif what == "remove":
+                admin_accounts.remove(text("name"))
+            return admin_accounts.list_accounts()
+    except admin_accounts.AccountError as exc:
+        abort(400, description=str(exc))
+    abort(404)
+
+
+ADMIN_ACTIONS = {"login", "invite-info", "accept-invite", "me", "password", "stats", "discord", "accounts"}
+
+
+def _admin_response(action: str, payload: dict) -> Response:
+    if action not in ADMIN_ACTIONS:
+        abort(404)
+    token = _admin_token()
+    if _forwards(token):
+        body = _forward_to_primary(f"admin-{action}", json=payload, headers={REVIEW_KEY_HEADER: token})
+    else:
+        body = _admin_action(action, payload, token)
+    response = jsonify(body)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.route("/api/admin/stats", methods=["GET"])
+@rate_limit(ADMIN_RATE_LIMIT)
+def admin_stats_api() -> Response:
+    return _admin_response("stats", {})
+
+
+@bp.route("/api/admin/<action>", methods=["POST"])
+@rate_limit(ADMIN_RATE_LIMIT)
+def admin_api(action: str) -> Response:
+    return _admin_response(action, request.get_json(silent=True) or {})
+
+
+def _after_review(action: str, submission: Optional[dict], note: str, user: Optional[dict]) -> None:
+    if not submission:
+        return
+    reviewer = (user or {}).get("name", "")
+    template_store.log_review(action, submission, note, reviewer)
+    discord.template_reviewed(action, submission.get("template") or {}, submission.get("creator") or {}, note, reviewer)
+
+
+def _review_templates(payload, user: Optional[dict] = None) -> dict:
     if not isinstance(payload, dict):
         abort(400, description="Unknown review action.")
     action = (payload.get("action") or "list")
     action = action.strip().lower() if isinstance(action, str) else ""
     if action == "list":
-        return {"pending": template_store.get_pending_submissions()}
+        pending = template_store.get_pending_submissions()
+        published = template_store.creator_counts()
+        for entry in pending:
+            template = entry.get("template") or {}
+            entry["slug_taken"] = template_store.slug_taken(template.get("slug") or "")
+            entry["creator_published"] = published.get((entry.get("creator") or {}).get("id"), 0)
+        return {"pending": pending, "recent": template_store.recent_reviews()}
     submission_id = payload.get("submission_id") or ""
+    note = payload.get("note") if isinstance(payload.get("note"), str) else ""
+    submission = template_store.get_submission(submission_id) if isinstance(submission_id, str) else None
     if action == "approve":
         try:
             template_store.approve_submission(submission_id)
@@ -538,12 +701,14 @@ def _review_templates(payload) -> dict:
             abort(404, description=str(exc))
         except template_store.TemplateInvalidError as exc:
             abort(400, description=str(exc))
+        _after_review("approve", submission, note, user)
         return {"ok": True, "action": "approved"}
     if action == "reject":
         try:
             template_store.reject_submission(submission_id)
         except template_store.TemplateUnavailableError as exc:
             abort(404, description=str(exc))
+        _after_review("reject", submission, note, user)
         return {"ok": True, "action": "rejected"}
     abort(400, description="Unknown review action.")
 
@@ -698,6 +863,41 @@ def get_wrapped_stats() -> Response:
     return response
 
 
+@bp.route("/internal/discord", methods=["GET", "POST"])
+def internal_discord() -> Response:
+    cluster.require_node(request)
+    if request.method == "POST":
+        discord.accept_from_peer(request.get_json(silent=True))
+        return jsonify({"ok": True})
+    response = jsonify(discord.shared_settings())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.route("/internal/node/stats", methods=["GET"])
+def internal_node_stats() -> Response:
+    cluster.require_node(request)
+    response = jsonify(node_stats.snapshot())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.route("/internal/templates/admin-<action>", methods=["POST"])
+def internal_admin(action: str) -> Response:
+    if action not in ADMIN_ACTIONS:
+        abort(404)
+    token = request.headers.get(REVIEW_KEY_HEADER, "").strip()
+    return _internal(lambda: _admin_action(action, request.get_json(silent=True) or {}, token))
+
+
+@bp.route("/internal/cluster/profile", methods=["GET"])
+def internal_cluster_profile() -> Response:
+    cluster.require_node(request)
+    response = jsonify(cluster_check.profile())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.route("/internal/counters", methods=["GET"])
 def export_counters() -> Response:
     cluster.require_node(request)
@@ -739,8 +939,8 @@ def internal_template_asset() -> Response:
 @bp.route("/internal/templates/review", methods=["POST"])
 def internal_review_templates() -> Response:
     def handler():
-        _check_review_key(request.headers.get(REVIEW_KEY_HEADER, "").strip())
-        return _review_templates(request.get_json(silent=True) or {})
+        user = _check_review_key(request.headers.get(REVIEW_KEY_HEADER, "").strip())
+        return _review_templates(request.get_json(silent=True) or {}, user)
 
     return _internal(handler)
 

@@ -14,9 +14,14 @@ data/template-submissions/
 data/template-creators/
 data/template-assets/
 data/template-uses.json
+data/template-reviews.jsonl
+data/discord.json
+data/admin-accounts.json*
 data/template-uses.json.lock
 data/counters.db*
 data/cluster/
+data/art-cache/
+data/node-stats/
 data/tmp-artwork/
 data/template-previews/
 data/track_lengths.db*

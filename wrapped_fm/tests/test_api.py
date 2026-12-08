@@ -44,6 +44,7 @@ class WrappedApiTests(ApiTestCase):
         return (
             self.patch(api, "get_top_artists_payload", return_value=[{"artist_name": str(i)} for i in range(count)]),
             self.patch(api, "get_top_tracks_payload", return_value=[{"track_name": str(i)} for i in range(count)]),
+            self.patch(api, "get_top_releases_payload", return_value=[{"release_name": str(i)} for i in range(count)]),
             self.patch(api, "estimate_total_listen_minutes", return_value="42"),
             self.patch(api, "get_top_genre", return_value="Rock"),
         )
@@ -123,7 +124,7 @@ class WrappedApiTests(ApiTestCase):
         self.assertNotIn("private image bytes", logs.output[0])
 
     def test_provider_source_uses_listenbrainz_and_limit(self):
-        artists, tracks, _, _ = self.mock_listenbrainz(count=10)
+        artists, tracks, _, _, _ = self.mock_listenbrainz(count=10)
         artwork = self.patch(api, "_provider_artwork", return_value=None)
 
         for limit, expected in ((None, 5), (8, 8)):
@@ -173,6 +174,22 @@ class WrappedApiTests(ApiTestCase):
 
         self.assertEqual(fetch_art.call_args_list[0].kwargs["service"], "lastfm")
         self.assertEqual(fetch_art.call_args_list[0].kwargs["preferred_source"], "release")
+
+    def test_resonus_gets_its_watermark_on_official_templates_only(self):
+        render = self.patch(api, "_render_image", return_value=b"generated image")
+        payload = {"data": {"artists": ["A"]}, "template": "black"}
+        cases = [
+            ("resonus header", {"X-Wrapped-Client": "Resonus"}, "official", "resonus"),
+            ("no header", {}, "official", None),
+            ("community template", {"X-Wrapped-Client": "resonus"}, "community", None),
+        ]
+        for name, headers, origin, expected in cases:
+            with self.subTest(name=name):
+                template = {**api.template_store.get_template("black"), "origin": origin}
+                with mock.patch.object(api.template_store, "get_template", return_value=template):
+                    response = self.client.post("/api/v1/wrapped", data=json.dumps(payload), content_type="application/json", headers=headers)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(render.call_args.kwargs.get("cobrand"), expected)
 
     def test_rejects_invalid_requests(self):
         oversized_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8 + (5000).to_bytes(4, "big") * 2

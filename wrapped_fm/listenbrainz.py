@@ -273,34 +273,32 @@ def calculate_average_track_minutes(username: str, service: str = "listenbrainz"
 
 
 _ACTIVITY_RANGES = ("this_year", "year", "all_time")
+# lb recomputes these daily, while this_year/year can lag weeks behind
+_FRESH_ACTIVITY_RANGES = ("month", "this_month")
+_DAY = 86400
+# tiny holes between buckets aren't worth a request, and a messy coverage map shouldn't
+# turn into a pile of listen walks
+_MIN_GAP = 3600
+_MAX_GAPS = 3
 
 
-def _fetch_activity_items(username: str, service: str = "listenbrainz") -> Tuple[List[Dict], int]:
-    """Fetch listening-activity items from multiple LB ranges and merge them."""
+def _fetch_activity(username: str, lb_range: str, service: str) -> Dict:
+    try:
+        return fetch_listenbrainz(
+            f"/stats/user/{username}/listening-activity",
+            {"range": lb_range},
+            service=service,
+        ) or {}
+    except Exception as exc:
+        if user_missing(username, service):
+            raise
+        logger.debug("%s listening-activity %s failed for %s: %s", service, lb_range, username, exc)
+        return {}
 
-    def _fetch(lb_range: str) -> Dict:
-        try:
-            return fetch_listenbrainz(
-                f"/stats/user/{username}/listening-activity",
-                {"range": lb_range},
-                service=service,
-            ) or {}
-        except Exception:
-            return {}
 
-    with ThreadPoolExecutor(max_workers=len(_ACTIVITY_RANGES)) as pool:
-        payloads = list(pool.map(_fetch, _ACTIVITY_RANGES))
-
-    all_items: List[Dict] = []
-    seen_ts: set = set()
-    for payload in payloads:
-        for item in payload.get("listening_activity") or []:
-            ts = item.get("from_ts")
-            if ts is not None and ts not in seen_ts:
-                seen_ts.add(ts)
-                all_items.append(item)
-    # this_year's monthly buckets win the dedupe for the current year, so its to_ts is how far the stats reach
-    return all_items, _covered_until(payloads[0]) or max(map(_covered_until, payloads), default=0)
+def _fetch_activities(username: str, ranges, service: str) -> List[Dict]:
+    with ThreadPoolExecutor(max_workers=len(ranges)) as pool:
+        return list(pool.map(lambda lb_range: _fetch_activity(username, lb_range, service), ranges))
 
 
 def _covered_until(payload: Dict) -> int:
@@ -308,30 +306,68 @@ def _covered_until(payload: Dict) -> int:
     return to_ts if isinstance(to_ts, int) else 0
 
 
-def _count_listens_after_stats(
-    username: str, resolved: DateRange, covered_until: int, service: str
-) -> int:
-    # lb only recomputes stats every so often, so listens after its last run are missing from them
-    gap_start = max(resolved.start_ts, covered_until)
-    gap_end = min(resolved.end_ts, int(time.time()) + 1)
-    if gap_start >= gap_end:
-        return 0
-    gap = replace(resolved, start_ts=gap_start, end_ts=gap_end)
-    return _aggregate_listens_in_range(username, gap, service).total_listen_count
+def _add_coverage(buckets: List[Tuple[int, int, int]], payload: Dict) -> None:
+    # buckets from different ranges overlap (monthly vs daily), so a bucket is only taken
+    # when nothing already counted overlaps it. a bucket's to_ts is its last second, and
+    # counts are complete up to the payload's to_ts
+    cap = _covered_until(payload)
+    for item in payload.get("listening_activity") or []:
+        start = item.get("from_ts")
+        end = item.get("to_ts")
+        if not isinstance(start, int) or not isinstance(end, int):
+            continue
+        end += 1
+        if cap:
+            end = min(end, cap)
+        if end <= start:
+            continue
+        if any(start < other_end and other_start < end for other_start, other_end, _ in buckets):
+            continue
+        buckets.append((start, end, normalise_count(item.get("listen_count", 0))))
 
 
-def _count_listens_from_activity(items: List[Dict], start_ts: int, end_ts: int) -> int:
-    total = 0
-    for item in items:
-        from_ts = item.get("from_ts")
-        to_ts = item.get("to_ts")
-        if from_ts is None:
+def _uncovered(buckets: List[Tuple[int, int, int]], start: int, end: int) -> List[Tuple[int, int]]:
+    gaps = []
+    cursor = start
+    for bucket_start, bucket_end, _ in sorted(buckets):
+        if bucket_end <= cursor:
             continue
-        if to_ts is not None and to_ts <= start_ts:
-            continue
-        if from_ts >= end_ts:
-            continue
-        total += normalise_count(item.get("listen_count", 0))
+        if bucket_start >= end:
+            break
+        if bucket_start > cursor:
+            gaps.append((cursor, bucket_start))
+        cursor = max(cursor, bucket_end)
+    if cursor < end:
+        gaps.append((cursor, end))
+    gaps = [gap for gap in gaps if gap[1] - gap[0] >= _MIN_GAP]
+    return sorted(sorted(gaps, key=lambda gap: gap[1] - gap[0], reverse=True)[:_MAX_GAPS])
+
+
+def _count_listens_from_activity(buckets: List[Tuple[int, int, int]], start_ts: int, end_ts: int) -> int:
+    return sum(count for bucket_start, bucket_end, count in buckets if bucket_end > start_ts and bucket_start < end_ts)
+
+
+def _count_listens_in_range(username: str, resolved: DateRange, ranges, service: str) -> int:
+    end = min(resolved.end_ts, int(time.time()) + 1)
+    buckets: List[Tuple[int, int, int]] = []
+    payloads = _fetch_activities(username, ranges, service)
+    for payload in payloads:
+        _add_coverage(buckets, payload)
+    if not buckets and not any(payloads):
+        return _aggregate_listens_in_range(username, resolved, service).total_listen_count
+
+    gaps = _uncovered(buckets, resolved.start_ts, end)
+    if sum(gap_end - gap_start for gap_start, gap_end in gaps) > _DAY:
+        for payload in _fetch_activities(username, _FRESH_ACTIVITY_RANGES, service):
+            _add_coverage(buckets, payload)
+        gaps = _uncovered(buckets, resolved.start_ts, end)
+
+    total = _count_listens_from_activity(buckets, resolved.start_ts, end)
+    if gaps:
+        # whatever the stats don't cover yet gets counted from the raw listens
+        windows = [replace(resolved, start_ts=gap_start, end_ts=gap_end) for gap_start, gap_end in gaps]
+        with ThreadPoolExecutor(max_workers=min(3, len(windows))) as pool:
+            total += sum(pool.map(lambda window: _aggregate_listens_in_range(username, window, service).total_listen_count, windows))
     return total
 
 
@@ -344,31 +380,8 @@ def estimate_total_listen_minutes(
     avg_future = avg_pool.submit(calculate_average_track_minutes, username, service)
     avg_pool.shutdown(wait=False)
 
-    if not resolved.lb_range:
-        activity_items, covered_until = _fetch_activity_items(username, service)
-        if activity_items:
-            total_listens = _count_listens_from_activity(activity_items, resolved.start_ts, resolved.end_ts)
-            total_listens += _count_listens_after_stats(username, resolved, covered_until, service)
-        else:
-            aggregated = _aggregate_listens_in_range(username, resolved, service)
-            total_listens = aggregated.total_listen_count
-    else:
-        try:
-            activity = fetch_listenbrainz(
-                f"/stats/user/{username}/listening-activity",
-                {"range": resolved.lb_range},
-                service=service,
-            ) or {}
-        except Exception as exc:
-            if user_missing(username, service):
-                raise
-            logger.warning("LB listening-activity failed for %s: %s", username, exc)
-            activity = {}
-
-        # lb also returns the previous period for comparison, so only count buckets inside the range
-        activity_items = activity.get("listening_activity") or []
-        total_listens = _count_listens_from_activity(activity_items, resolved.start_ts, resolved.end_ts)
-        total_listens += _count_listens_after_stats(username, resolved, _covered_until(activity), service)
+    ranges = (resolved.lb_range,) if resolved.lb_range else _ACTIVITY_RANGES
+    total_listens = _count_listens_in_range(username, resolved, ranges, service)
 
     if total_listens <= 0:
         return "0"

@@ -374,6 +374,67 @@ function drawElements(ctx, template, data) {
   }
 }
 
+// one entry per list item: where it starts and the lines to draw. with wrap on, a long
+// name can take two lines, and the whole list shrinks a bit so it stays in the same space
+function layoutList(ctx, element, list, align, maxWidth) {
+  const font = element.font || { weight: 700, size: 48, family: 'Nunito' };
+  const size = Number.isFinite(font.size) ? font.size : 48;
+  if (!element.wrap || !list.length) {
+    return layoutListAt(ctx, element, list, align, maxWidth, 1);
+  }
+  const lineHeight = Number.isFinite(element.lineHeight) ? element.lineHeight : 72;
+  const budget = list.length * lineHeight;
+  for (let scale = 1; scale >= 0.7; scale -= 0.02) {
+    ctx.font = fontString(font, Math.round(size * scale));
+    const layout = layoutListAt(ctx, element, list, align, maxWidth, scale);
+    if (layout.height <= budget + 0.5) {
+      return layout;
+    }
+  }
+  ctx.font = fontString(font);
+  return layoutListAt(ctx, { ...element, wrap: false }, list, align, maxWidth, 1);
+}
+
+function layoutListAt(ctx, element, list, align, maxWidth, scale) {
+  const lineHeight = (Number.isFinite(element.lineHeight) ? element.lineHeight : 72) * scale;
+  const size = element.font && Number.isFinite(element.font.size) ? element.font.size : 48;
+  const wrapStep = Math.round(size * scale * 1.1);
+  const y = Number.isFinite(element.y) ? element.y : 0;
+  const prefix = element.prefix !== false;
+  const separator = typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. ';
+  // digits aren't the same width, so line the names up after the widest number
+  const column = prefix && align === 'left'
+    ? Math.max(0, ...list.map((_, index) => ctx.measureText(`${index + 1}${separator}`).width))
+    : 0;
+  let offset = 0;
+  const rows = list.map((item, index) => {
+    const value = typeof item === 'string' ? item : '';
+    const numberText = `${index + 1}${separator}`;
+    const inline = prefix && !column;
+    const available = Math.max(0, maxWidth - (column || (inline ? ctx.measureText(numberText).width : 0)));
+    let lines = [ellipsize(ctx, value, available)];
+    if (element.wrap && available > 0 && ctx.measureText(value).width > available) {
+      const words = wrapText(ctx, value, available);
+      lines = words.length > 1
+        ? [ellipsize(ctx, words[0], available), ellipsize(ctx, words.slice(1).join(' '), available)]
+        : lines;
+    }
+    if (inline) {
+      lines[0] = `${numberText}${lines[0]}`;
+    }
+    const row = {
+      y: y + index * lineHeight + offset,
+      number: column ? numberText.trimEnd() : '',
+      indent: column,
+      lines,
+      wrapStep,
+    };
+    offset += (lines.length - 1) * wrapStep;
+    return row;
+  });
+  return { rows, height: list.length * lineHeight + offset, font: ctx.font };
+}
+
 function drawElement(ctx, template, element, data) {
   const font = element.font || { weight: 700, size: 48, family: 'Nunito' };
   const color = resolveColor(template, element.color);
@@ -396,32 +457,13 @@ function drawElement(ctx, template, element, data) {
     ctx.fillText(typeof element.text === 'string' ? element.text : '', x, y);
   } else if (element.kind === 'list') {
     const items = resolveSlotDisplay(data, element.slot);
-    const lineHeight = Number.isFinite(element.lineHeight) ? element.lineHeight : 72;
-    const prefix = element.prefix !== false;
-    const list = Array.isArray(items) ? items : [];
-    const separator = typeof element.prefixSeparator === 'string' ? element.prefixSeparator : '. ';
-    // digits aren't the same width, so line the names up after the widest number
-    const column = prefix && align === 'left'
-      ? Math.max(0, ...list.map((_, index) => ctx.measureText(`${index + 1}${separator}`).width))
-      : 0;
-    list.forEach((item, index) => {
-      const value = typeof item === 'string' ? item : '';
-      let label = value;
-      if (column) {
-        const rowY = y + index * lineHeight;
-        ctx.fillText(`${index + 1}${separator}`.trimEnd(), x, rowY);
-        ctx.fillText(ellipsize(ctx, value, Math.max(0, maxWidth - column)), x + column, rowY);
-        return;
+    const layout = layoutList(ctx, element, Array.isArray(items) ? items : [], align, maxWidth);
+    ctx.font = layout.font;
+    layout.rows.forEach((row) => {
+      if (row.number) {
+        ctx.fillText(row.number, x, row.y);
       }
-      if (prefix) {
-        const prefixText = `${index + 1}${separator}`;
-        const prefixWidth = ctx.measureText(prefixText).width;
-        const availableWidth = Math.max(0, maxWidth - prefixWidth);
-        label = `${prefixText}${ellipsize(ctx, value, availableWidth)}`;
-      } else {
-        label = ellipsize(ctx, value, maxWidth);
-      }
-      ctx.fillText(label, x, y + index * lineHeight);
+      row.lines.forEach((line, lineIndex) => ctx.fillText(line, x + row.indent, row.y + lineIndex * row.wrapStep));
     });
   } else {
     const value = resolveSlotDisplay(data, element.slot);
@@ -449,7 +491,10 @@ const WATERMARK_BRAND = 'wrapped';
 const WATERMARK_DOMAIN = '.devmatei.com';
 const COBRANDS = {
   sonosphere: { name: 'sonosphere', circle: '#2438d6', planet: '#ffcf33' },
+  resonus: { name: 'Resonus', tile: '#1cd667', bars: '#000000', logoScale: 1.45, cross: ' \u00d7 ' },
 };
+// resonus' sound wave: each bar's center x and height as a share of the icon
+const RESONUS_BARS = [[0.212, 0.178], [0.32, 0.26], [0.43, 0.404], [0.539, 0.536], [0.648, 0.329], [0.757, 0.177]];
 
 function elementBoxes(ctx, template, data, artImage) {
   const boxes = [];
@@ -515,7 +560,9 @@ function contrastRatio(a, b) {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-function averageColor(ctx, rect) {
+// average colour under the watermark, plus how busy it is. on stripes or a photo no single
+// ink colour stands out, so a busy spot gets a backing chip instead
+function backgroundUnder(ctx, rect) {
   try {
     const x = Math.max(0, Math.floor(rect.left));
     const y = Math.max(0, Math.floor(rect.top));
@@ -523,13 +570,20 @@ function averageColor(ctx, rect) {
     const h = Math.max(1, Math.ceil(rect.bottom - rect.top));
     const pixels = ctx.getImageData(x, y, w, h).data;
     const sum = [0, 0, 0];
+    let light = 0;
+    let lightSquared = 0;
     for (let i = 0; i < pixels.length; i += 4) {
       sum[0] += pixels[i];
       sum[1] += pixels[i + 1];
       sum[2] += pixels[i + 2];
+      const value = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+      light += value;
+      lightSquared += value * value;
     }
     const count = Math.max(1, pixels.length / 4);
-    return sum.map((v) => v / count);
+    const mean = light / count;
+    const spread = Math.sqrt(Math.max(0, lightSquared / count - mean * mean));
+    return { color: sum.map((v) => v / count), light: mean, busy: spread > 48 };
   } catch {
     return null;
   }
@@ -543,17 +597,50 @@ function measureWatermark(ctx, size, cobrand = null) {
   if (!cobrand) {
     return { brand, domain, width: brand + domain };
   }
-  const logo = size * 1.15;
+  const logo = size * (cobrand.logoScale || 1.15);
   const gap = size * 0.35;
   ctx.font = `700 ${size}px Nunito`;
   const partner = ctx.measureText(cobrand.name).width;
   ctx.font = `400 ${size}px Nunito`;
-  const cross = ctx.measureText(' x ').width;
+  const cross = ctx.measureText(cobrand.cross || ' x ').width;
   const lead = logo + gap + partner + cross;
   return { brand, domain, logo, gap, partner, cross, lead, width: lead + brand + domain };
 }
 
+function roundedRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
+}
+
+function drawResonusLogo(ctx, cobrand, x, y, size) {
+  const top = y - size;
+  ctx.save();
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = cobrand.tile;
+  roundedRect(ctx, x, top, size, size, size * 0.225);
+  ctx.fill();
+  // bars a bit bolder than the app icon so they survive at watermark size
+  ctx.fillStyle = cobrand.bars;
+  const boost = 1.2;
+  const barWidth = size * 0.062 * boost;
+  for (const [center, height] of RESONUS_BARS) {
+    const h = height * boost;
+    roundedRect(ctx, x + size * (0.5 + (center - 0.485) * boost) - barWidth / 2, top + size * (0.5 - h / 2), barWidth, size * h, barWidth / 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function drawCobrandLogo(ctx, cobrand, x, y, size) {
+  if (cobrand.tile) {
+    drawResonusLogo(ctx, cobrand, x, y, size);
+    return;
+  }
   const r = size / 2;
   const cx = x + r;
   const cy = y - r;
@@ -613,7 +700,8 @@ function placeWatermark(ctx, template, boxes, cobrand = null) {
 function drawWatermark(ctx, template, data, art, cobrand = null) {
   ctx.save();
   const spot = placeWatermark(ctx, template, elementBoxes(ctx, template, data, art), cobrand);
-  const background = averageColor(ctx, spot.rect);
+  const under = backgroundUnder(ctx, spot.rect);
+  const background = under && under.color;
   let ink = hexToRgb(template.palette && template.palette.label) || [255, 255, 255];
   let alpha = 0.68;
   if (background) {
@@ -627,8 +715,18 @@ function drawWatermark(ctx, template, data, art, cobrand = null) {
       alpha = 0.7;
     }
   }
+  if (under && under.busy) {
+    const darkChip = under.light < 150;
+    const padX = spot.size * 0.55;
+    const height = spot.size * 1.7;
+    ctx.fillStyle = darkChip ? 'rgba(14, 14, 16, 0.78)' : 'rgba(250, 250, 248, 0.85)';
+    roundedRect(ctx, spot.x - padX, spot.y - spot.size * 0.33 - height / 2, spot.metrics.width + padX * 2, height, height / 2);
+    ctx.fill();
+    ink = darkChip ? [255, 255, 255] : [17, 17, 17];
+    alpha = 0.92;
+  }
   ctx.fillStyle = `rgba(${ink.map(Math.round).join(', ')}, ${spot.crowded ? 0.9 : alpha})`;
-  if (spot.crowded) {
+  if (spot.crowded && !(under && under.busy)) {
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
     ctx.shadowBlur = spot.size * 0.4;
   }
@@ -637,12 +735,15 @@ function drawWatermark(ctx, template, data, art, cobrand = null) {
   let x = spot.x;
   if (cobrand) {
     const { logo, gap, partner } = spot.metrics;
-    drawCobrandLogo(ctx, cobrand, x, spot.y + spot.size * 0.2, logo);
+    // a bigger logo is centred on the text instead of sitting on the baseline
+    const bottom = cobrand.logoScale ? spot.y - spot.size * 0.33 + logo / 2 : spot.y + spot.size * 0.2;
+    drawCobrandLogo(ctx, cobrand, x, bottom, logo);
     x += logo + gap;
     ctx.font = `700 ${spot.size}px Nunito`;
     ctx.fillText(cobrand.name, x, spot.y);
+    x += partner;
     ctx.font = `400 ${spot.size}px Nunito`;
-    ctx.fillText(' x ', x + partner, spot.y);
+    ctx.fillText(cobrand.cross || ' x ', x, spot.y);
     x = spot.x + spot.metrics.lead;
   }
   ctx.font = `700 ${spot.size}px Nunito`;

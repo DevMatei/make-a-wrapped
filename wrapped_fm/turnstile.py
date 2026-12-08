@@ -15,6 +15,7 @@ import requests
 from flask import abort, current_app, request
 from requests import RequestException
 
+from . import node_stats
 from .config import (
     TURNSTILE_CACHE_TTL,
     TURNSTILE_ENABLED,
@@ -106,6 +107,7 @@ def _verify_with_cloudflare(token: str) -> bool:
         current_app.logger.warning("Turnstile verification failed: %s", exc)
         abort(502, description="Unable to verify human check. Please retry.")
     success = bool(data.get("success"))
+    node_stats.record_event("turnstile passed" if success else "turnstile rejected")
     if not success:
         current_app.logger.info(
             "Turnstile rejected request. Errors: %s",
