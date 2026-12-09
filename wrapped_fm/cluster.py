@@ -110,6 +110,8 @@ def _call_peer(method, base: str, path: str, allow_down: bool, **kwargs) -> requ
     kwargs.setdefault("timeout", CLUSTER_TIMEOUT)
     try:
         response = method(f"{base}{path}", **kwargs)
+    except requests.ReadTimeout:
+        raise
     except requests.RequestException:
         _peer_down_until[base] = time.time() + PEER_RETRY_AFTER
         raise
@@ -223,6 +225,10 @@ def call_primary(action: str, **kwargs) -> Dict[str, Any]:
         raise PrimaryUnavailableError
     try:
         response = peer_post(CLUSTER_PRIMARY, f"/internal/templates/{action}", **kwargs)
+    except requests.ReadTimeout as error:
+        # slow is not down, keep forwarding the next calls
+        logger.warning("Primary was slow for %s: %s", action, error.__class__.__name__)
+        raise PrimaryUnavailableError from error
     except requests.RequestException as error:
         logger.warning("Primary unreachable for %s: %s", action, error)
         _mark_primary_down()
@@ -231,9 +237,11 @@ def call_primary(action: str, **kwargs) -> Dict[str, Any]:
         body = response.json()
     except ValueError:
         body = {}
-    if response.status_code >= 500:
+    if response.status_code in DOWN_STATUSES:
         _mark_primary_down()
         raise PrimaryUnavailableError
+    if response.status_code >= 500:
+        raise ForwardedError(response.status_code, (body.get("description") if isinstance(body, dict) else None) or "Request failed.")
     if response.status_code >= 400:
         description = body.get("description") if isinstance(body, dict) else None
         raise ForwardedError(response.status_code, description or "Request failed.")

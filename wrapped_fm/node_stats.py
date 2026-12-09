@@ -3,34 +3,41 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import sqlite3
 import threading
 import time
-from collections import defaultdict
-from contextlib import closing
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import requests
+from flask import g, has_request_context, request
 
 from . import cluster, cluster_check, discord, metrics
 from .config import COUNTER_DB, TRACK_LENGTH_DB
+
+logger = logging.getLogger("wrapped_fm")
 
 STATS_DIR = Path(os.getenv("NODE_STATS_DIR") or Path(COUNTER_DB).parent / "node-stats")
 WINDOW_MINUTES = 60
 FLUSH_EVERY = 15.0
 WORKER_STALE = 90.0
 LATENCY_SAMPLES = 400
+SLOW_SECONDS = float(os.getenv("APP_SLOW_REQUEST_SECONDS", "3"))
 
 _lock = threading.Lock()
 _started = time.time()
 _last_flush = 0.0
 _minutes: Dict[int, Dict[str, Any]] = {}
 _latency: Dict[str, List[float]] = defaultdict(list)
+_slow: deque = deque(maxlen=30)
 
 
 def _bucket() -> Dict[str, Any]:
@@ -67,8 +74,72 @@ def _status_class(status: int) -> str:
     return "429" if status == 429 else f"{status // 100}xx"
 
 
+@contextmanager
+def phase(name: str):
+    """times a step of the current request, shown when the request turns out slow"""
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        if has_request_context():
+            phases = g.setdefault("phases", {})
+            phases[name] = phases.get(name, 0.0) + time.perf_counter() - started
+
+
+def _request_upstream(host: str, seconds: float, failed: bool) -> None:
+    if not has_request_context():
+        return
+    calls = g.setdefault("upstream_calls", {})
+    entry = calls.setdefault(host, [0, 0.0, 0])
+    entry[0] += 1
+    entry[1] += seconds
+    entry[2] += int(failed)
+
+
+def _ms(seconds: float) -> int:
+    return int(round(seconds * 1000))
+
+
+def _record_slow(group: str, endpoint: Optional[str], status: int, seconds: float) -> None:
+    phases = {name: _ms(value) for name, value in (g.get("phases") or {}).items() if value >= 0.01}
+    upstream = {host: {"calls": calls, "ms": _ms(spent), "failed": failed}
+                for host, (calls, spent, failed) in (g.get("upstream_calls") or {}).items()}
+    client = request.headers.get("X-Wrapped-Client", "").strip().lower()[:24]
+    entry = {
+        "at": int(time.time()),
+        "group": group,
+        "endpoint": (endpoint or "?").split(".")[-1],
+        "status": status,
+        "ms": _ms(seconds),
+        "phases": phases,
+        "upstream": upstream,
+        "client": client,
+        "bytes_in": request.content_length or 0,
+        "pid": os.getpid(),
+    }
+    with _lock:
+        _slow.append(entry)
+    accounted = sum(phases.values())
+    parts = [f"{name} {value / 1000:.1f}s" for name, value in sorted(phases.items(), key=lambda item: -item[1])]
+    if accounted < entry["ms"] * 0.8:
+        parts.append(f"untimed {(entry['ms'] - accounted) / 1000:.1f}s")
+    hosts = ", ".join(f"{host} {value['calls']}x {value['ms'] / 1000:.1f}s" for host, value in upstream.items())
+    logger.warning(
+        "slow request: %s %s -> %s in %.1fs (%s)%s%s%s",
+        group, entry["endpoint"], status, seconds, ", ".join(parts) or "no steps timed",
+        f" upstream: {hosts}" if hosts else "",
+        f" client={client}" if client else "",
+        f" in={entry['bytes_in'] / 1024:.1f}KB" if entry["bytes_in"] else "",
+    )
+
+
 def record_request(path: str, status: int, seconds: float, endpoint: Optional[str] = None) -> None:
     group = route_group(path)
+    if seconds >= SLOW_SECONDS and group != "static" and has_request_context():
+        try:
+            _record_slow(group, endpoint, status, seconds)
+        except Exception:
+            logger.debug("could not record a slow request", exc_info=True)
     with _lock:
         bucket = _bucket()
         bucket["requests"][f"{group}|{_status_class(status)}"] += 1
@@ -81,6 +152,7 @@ def record_request(path: str, status: int, seconds: float, endpoint: Optional[st
 
 def record_upstream(url: str, status: Optional[int], seconds: float) -> None:
     host = urlsplit(url).hostname or "?"
+    _request_upstream(host, seconds, status is None or status >= 500)
     with _lock:
         entry = _bucket()["upstream"].setdefault(host, {"calls": 0, "errors": 0, "limited": 0, "ms": 0.0})
         entry["calls"] += 1
@@ -126,8 +198,9 @@ def _worker_snapshot() -> Dict[str, Any]:
             for minute, bucket in _minutes.items()
         }
         latency = {key: list(values) for key, values in _latency.items()}
+        slow = list(_slow)
     return {"pid": os.getpid(), "started": _started, "written": time.time(), "rss_mb": _rss_mb(),
-            "minutes": minutes, "latency": latency}
+            "minutes": minutes, "latency": latency, "slow": slow}
 
 
 def maybe_flush(force: bool = False) -> None:
@@ -311,6 +384,8 @@ def snapshot() -> Dict[str, Any]:
             "rss_mb": round(sum(w.get("rss_mb") or 0 for w in workers), 1),
         },
         "traffic": _traffic(workers),
+        "slow": sorted((entry for worker in workers for entry in worker.get("slow") or []),
+                       key=lambda entry: entry.get("at", 0), reverse=True)[:25],
         "host": _host(),
         "cluster": _cluster(),
     }
@@ -368,18 +443,38 @@ def usage() -> Dict[str, Any]:
     }
 
 
+def _peer_snapshot(base: str) -> Dict[str, Any]:
+    name = urlsplit(base).hostname or base
+    try:
+        response = cluster.peer_get(base, "/internal/node/stats")
+        if response.status_code == 404:
+            return {"node": name, "url": base, "outdated": True}
+        response.raise_for_status()
+        return response.json()
+    except cluster.PeerDownError:
+        return {"node": name, "url": base, "error": "failed a moment ago"}
+    except (requests.RequestException, ValueError) as error:
+        return {"node": name, "url": base, "error": error.__class__.__name__}
+
+
+_everything_cache: Optional[Tuple[float, Dict[str, Any]]] = None
+_everything_lock = threading.Lock()
+
+
 def everything() -> Dict[str, Any]:
-    nodes = [snapshot()]
-    for base in cluster.peers():
-        try:
-            response = cluster.peer_get(base, "/internal/node/stats")
-            response.raise_for_status()
-            nodes.append(response.json())
-        except cluster.PeerDownError:
-            nodes.append({"node": urlsplit(base).hostname or base, "url": base, "error": "failed a moment ago"})
-        except (requests.RequestException, ValueError) as error:
-            nodes.append({"node": urlsplit(base).hostname or base, "url": base, "error": error.__class__.__name__})
-    return {"nodes": nodes, "wraps": wraps_by_node(), "usage": usage()}
+    global _everything_cache
+    with _everything_lock:
+        if _everything_cache and time.time() - _everything_cache[0] < 15:
+            return _everything_cache[1]
+        peers = cluster.peers()
+        with ThreadPoolExecutor(max_workers=max(1, len(peers))) as pool:
+            remote = pool.map(_peer_snapshot, peers)
+            with phase("own stats"):
+                result = {"nodes": [snapshot()], "wraps": wraps_by_node(), "usage": usage()}
+            with phase("peer stats"):
+                result["nodes"].extend(remote)
+        _everything_cache = (time.time(), result)
+        return result
 
 
 def _state(name: str) -> Dict[str, Any]:

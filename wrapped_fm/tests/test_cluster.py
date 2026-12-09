@@ -52,6 +52,7 @@ class NodeTestCase(unittest.TestCase):
         self.patch(node_stats, "_last_flush", 0.0)
         self.patch(cluster_check, "maybe_check", lambda: None)
         self.patch(discord, "_cached", None)
+        self.patch(node_stats, "_everything_cache", None)
         self.patch(temp_artwork, "TEMP_ARTWORK_DIR", self.dir / "artwork")
         self.patch(badge_store, "BADGE_SNAPSHOT_DIR", str(self.dir / "badges"))
         for attr in ("TEMPLATE_LIBRARY_DIR", "TEMPLATE_ASSET_DIR", "TEMPLATE_SUBMISSION_DIR", "TEMPLATE_CREATOR_DIR"):
@@ -262,6 +263,17 @@ class RouteTests(NodeTestCase):
         self.assertIn("description", response.get_json())
 
 class SeamlessPeerTests(NodeTestCase):
+    def test_a_slow_or_failing_primary_is_not_marked_down(self):
+        self.patch(cluster, "CLUSTER_PRIMARY", "http://home")
+        with mock.patch.object(cluster.requests, "post", side_effect=requests.ReadTimeout("slow")):
+            with self.assertRaises(cluster.PrimaryUnavailableError):
+                cluster.call_primary("admin-stats")
+        with mock.patch.object(cluster.requests, "post", return_value=_response(500, {"description": "boom"})):
+            with self.assertRaises(cluster.ForwardedError):
+                cluster.call_primary("admin-stats")
+        self.assertEqual(cluster._primary_down_until, 0.0)
+        self.assertFalse(cluster.peer_is_down("http://home"))
+
     def test_a_down_peer_is_skipped_until_the_retry_window_passes(self):
         self.patch(cluster, "CLUSTER_PEERS", ["http://ro"])
         with mock.patch.object(cluster.requests, "get", side_effect=requests.ConnectTimeout("slow")) as get:
@@ -355,6 +367,26 @@ class ClusterCheckTests(NodeTestCase):
 
 
 class NodeStatsTests(NodeTestCase):
+    def test_slow_requests_keep_their_steps(self):
+        self.patch(node_stats, "_slow", node_stats.deque(maxlen=30))
+        app = create_app()
+        with app.test_request_context("/api/v1/wrapped", method="POST", headers={"X-Wrapped-Client": "resonus"}):
+            with node_stats.phase("read body"):
+                pass
+            node_stats.g.phases["read body"] = 4.2
+            node_stats.record_upstream("https://ws.audioscrobbler.com/2.0/", 200, 0.5)
+            with self.assertLogs("wrapped_fm", "WARNING") as logs:
+                node_stats.record_request("/api/v1/wrapped", 200, 5.0, "wrapped_api_v1.generate_wrapped_api")
+            node_stats.record_request("/api/v1/wrapped", 200, 0.2, "wrapped_api_v1.generate_wrapped_api")
+
+        slow = node_stats.snapshot()["slow"]
+        self.assertEqual(len(slow), 1)
+        self.assertEqual(slow[0]["endpoint"], "generate_wrapped_api")
+        self.assertEqual(slow[0]["phases"], {"read body": 4200})
+        self.assertEqual(slow[0]["upstream"]["ws.audioscrobbler.com"]["calls"], 1)
+        self.assertEqual(slow[0]["client"], "resonus")
+        self.assertIn("read body 4.2s", logs.output[0])
+
     def test_requests_upstream_and_renders_are_counted(self):
         node_stats.record_request("/api/v1/wrapped", 200, 0.2)
         node_stats.record_request("/api/v1/wrapped", 502, 0.1)

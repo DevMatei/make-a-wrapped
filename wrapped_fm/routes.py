@@ -428,7 +428,8 @@ def _submit_template(payload, submission_id: Optional[str] = None) -> dict:
 
 def _forward_to_primary(action: str, **kwargs) -> dict:
     try:
-        return cluster.call_primary(action, **kwargs)
+        with node_stats.phase("main node"):
+            return cluster.call_primary(action, **kwargs)
     except cluster.ForwardedError as exc:
         abort(exc.status, description=exc.description)
     except cluster.PrimaryUnavailableError:
@@ -650,7 +651,7 @@ def _admin_response(action: str, payload: dict) -> Response:
         abort(404)
     token = _admin_token()
     if _forwards(token):
-        body = _forward_to_primary(f"admin-{action}", json=payload, headers={REVIEW_KEY_HEADER: token})
+        body = _forward_to_primary(f"admin-{action}", json=payload, headers={REVIEW_KEY_HEADER: token}, timeout=20)
     else:
         body = _admin_action(action, payload, token)
     response = jsonify(body)
