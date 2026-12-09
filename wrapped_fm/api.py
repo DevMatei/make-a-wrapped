@@ -22,6 +22,7 @@ from flask import Blueprint, Response, abort, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from . import catalog
+from . import node_stats
 from . import renderer
 from . import templates as template_store
 from .config import (
@@ -731,7 +732,8 @@ def _render_image(
         "cobrand": cobrand,
     }).encode("utf-8")
     try:
-        image_bytes = _render_pool.render(payload, timeout=20)
+        with node_stats.phase("render"):
+            image_bytes = _render_pool.render(payload, timeout=20)
     except renderer.RenderTimeout:
         abort(503, description="The renderer timed out. Retry shortly.")
     except renderer.RenderUnavailable:
@@ -754,7 +756,8 @@ def _render_image(
 def generate_wrapped_api() -> Response:
     if request.method == "OPTIONS":
         return current_app.response_class(status=204)
-    payload, uploaded_artwork = _read_payload()
+    with node_stats.phase("read body"):
+        payload, uploaded_artwork = _read_payload()
     unknown = set(payload) - {"source", "data", "template", "format", "artwork"}
     if unknown:
         abort(400, description=f"Unsupported request fields: {', '.join(sorted(unknown))}.")
@@ -771,7 +774,9 @@ def generate_wrapped_api() -> Response:
     except template_store.TemplateUnavailableError:
         abort(404, description="Template not found.")
 
-    if not _acquire_render_slot():
+    with node_stats.phase("queue"):
+        got_slot = _acquire_render_slot()
+    if not got_slot:
         abort(503, description="The render queue is full or timed out. Retry shortly.")
     try:
         range_obj = None
@@ -783,15 +788,18 @@ def generate_wrapped_api() -> Response:
             source = payload["source"]
             if not isinstance(source, dict) or source.get("type") != "provider":
                 abort(400, description="source.type must be provider.")
-            data, source_info, range_obj = _provider_data(source)
+            with node_stats.phase("fetch stats"):
+                data, source_info, range_obj = _provider_data(source)
         else:
             data, image_data = _custom_data(payload["data"])
             if uploaded_artwork:
                 if image_data:
                     abort(400, description="Choose either data.artwork or the multipart artwork file.")
-                image_data = _sanitize_uploaded_artwork(uploaded_artwork)
+                with node_stats.phase("clean artwork"):
+                    image_data = _sanitize_uploaded_artwork(uploaded_artwork)
             elif image_data:
-                image_data = _sanitize_uploaded_artwork(image_data)
+                with node_stats.phase("clean artwork"):
+                    image_data = _sanitize_uploaded_artwork(image_data)
             artwork_options_raw = payload.get("artwork")
             if image_data and isinstance(artwork_options_raw, dict) and set(artwork_options_raw) - {"fit"}:
                 abort(400, description="Choose either data.artwork or an artwork provider source.")
@@ -801,7 +809,8 @@ def generate_wrapped_api() -> Response:
         if artwork_options:
             artwork_source, artwork_range = artwork_options
             if selected_template.get("artwork", {}).get("enabled", True) and not image_data:
-                image_data = _provider_artwork(artwork_source, artwork_range)
+                with node_stats.phase("artwork"):
+                    image_data = _provider_artwork(artwork_source, artwork_range)
 
         render_template = copy.deepcopy(selected_template)
         if image_data and isinstance(render_template.get("artwork"), dict):

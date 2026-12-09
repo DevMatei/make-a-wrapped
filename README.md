@@ -189,6 +189,7 @@ everything goes in `.env`. [`.env.example`](./.env.example) has the common ones 
 | `IMAGE_CACHE_TTL`, `IMAGE_CACHE_MAX_BYTES` | `3600`, `25165824` (24 mb) | downloaded artist and cover art kept in memory, per worker |
 | `WEB_CONCURRENCY` | `2` | gunicorn workers in the docker image. each one is about 60 mb plus its caches |
 | `APP_API_RENDER_CONCURRENCY`, `APP_API_RENDER_QUEUE_LIMIT`, `APP_API_RENDER_QUEUE_TIMEOUT` | `2`, `16`, `30` | api render queue, per worker |
+| `APP_SLOW_REQUEST_SECONDS` | `3` | requests slower than this get logged with where the time went and show up under slow requests in `/admin` |
 | `RATE_LIMIT_STORAGE` | `memory://` | set to a redis url when running several workers |
 | `APP_RATE_LIMIT_SALT` | empty | set something random, it salts the hashed client ips |
 | `APP_TRUST_PROXY_HEADERS` | `0` | set to `1` only behind a reverse proxy you control |

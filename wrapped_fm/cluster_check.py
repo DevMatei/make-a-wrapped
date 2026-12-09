@@ -53,7 +53,6 @@ SHARED_SETTINGS = {
     "NAVIDROME_URL": ("value", lambda: config.NAVIDROME_URL),
     "TURNSTILE_SITE_KEY": ("value", lambda: config.TURNSTILE_SITE_KEY or ""),
     "TURNSTILE_SECRET_KEY": ("secret", lambda: config.TURNSTILE_SECRET_KEY or ""),
-    "TEMPLATE_REVIEW_KEY": ("secret", lambda: config.TEMPLATE_REVIEW_KEY or ""),
     "LASTFM_API_KEY": ("present", lambda: config.LASTFM_API_KEY or ""),
     "LIBREFM_API_KEY": ("present", lambda: config.LIBREFM_API_KEY or ""),
     "LISTENBRAINZ_TOKEN": ("present", lambda: config.LISTENBRAINZ_TOKEN),

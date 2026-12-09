@@ -260,6 +260,7 @@ function trafficChart(perMinute) {
 
 function nodeHealth(node) {
   if (node.error) return 'down';
+  if (node.outdated) return 'warn';
   const traffic = node.traffic || {};
   const host = node.host || {};
   const last5 = traffic.last_5_minutes || {};
@@ -299,6 +300,16 @@ function nodeCard(node) {
       el('p', { className: 'adm-node__down', text: `can't reach it (${node.error}). the other nodes keep serving without it.` }),
     ]);
   }
+  if (node.outdated) {
+    return el('article', { className: 'adm-node' }, [
+      el('header', { className: 'adm-node__head' }, [
+        el('span', { className: 'adm-dot warn' }),
+        el('h3', { text: node.node }),
+        el('span', { className: 'adm-muted adm-mono', text: node.url || '' }),
+      ]),
+      el('p', { className: 'adm-node__down', text: "it answers, but not with stats. it's either on an older version or has a different CLUSTER_SECRET." }),
+    ]);
+  }
   const host = node.host || {};
   const app = node.app || {};
   const traffic = node.traffic || {};
@@ -335,6 +346,23 @@ function nodeCard(node) {
     el('span', { className: entry.errors ? 'bad' : null, text: num(entry.errors) }),
     ms(entry.avg_ms),
   ])) : el('p', { className: 'adm-muted', text: 'no upstream calls this hour' });
+
+  const slow = node.slow || [];
+  const slowTable = slow.length ? table(['when', 'what', 'status', 'took', 'where the time went'], slow.map((entry) => {
+    const steps = Object.entries(entry.phases || {}).sort((a, b) => b[1] - a[1]).map(([name, value]) => `${name} ${ms(value)}`);
+    const timed = sum(Object.values(entry.phases || {}));
+    if (timed < entry.ms * 0.8) steps.push(`untimed ${ms(entry.ms - timed)}`);
+    const hosts = Object.entries(entry.upstream || {}).map(([name, value]) => `${name.replace(/^(api|ws|www)\./, '')} ${value.calls}x ${ms(value.ms)}${value.failed ? `, ${value.failed} failed` : ''}`);
+    const extra = [entry.client && `client ${entry.client}`, entry.bytes_in && `${entry.bytes_in < 10240 ? (entry.bytes_in / 1024).toFixed(1) : num(Math.round(entry.bytes_in / 1024))} KB in`].filter(Boolean);
+    return [
+      `${duration(node.at - entry.at)} ago`,
+      `${entry.group} ${entry.endpoint.replace(/_/g, ' ')}`,
+      el('span', { className: entry.status >= 500 ? 'bad' : entry.status >= 400 ? 'warn' : null, text: String(entry.status) }),
+      el('span', { className: entry.ms >= 8000 ? 'bad' : 'warn', text: ms(entry.ms) }),
+      [steps.join(', '), hosts.length ? `upstream: ${hosts.join(', ')}` : '', extra.join(', ')].filter(Boolean).join(' · '),
+    ];
+  })) : el('p', { className: 'adm-muted', text: 'nothing slow lately' });
+  if (slow.length) slowTable.classList.add('adm-slow');
 
   const renders = traffic.renders || {};
   const events = Object.entries(traffic.events || {});
@@ -393,6 +421,7 @@ function nodeCard(node) {
       ])) : null,
       section('busiest endpoints', endpointTable, false),
     ]),
+    section(`slow requests${slow.length ? ` (${slow.length})` : ''}`, slowTable, slow.length > 0),
   ]);
 }
 
@@ -402,7 +431,7 @@ function renderNodes() {
   $('adm-nodes').replaceChildren(...nodes.map(nodeCard));
   $('adm-health').replaceChildren(...nodes.map((node) => {
     const health = nodeHealth(node);
-    return el('a', { href: '#nodes', className: 'adm-health__item', title: node.error ? `can't reach ${node.node}` : `${node.node}: ${health}` }, [
+    return el('a', { href: '#nodes', className: 'adm-health__item', title: node.error ? `can't reach ${node.node}` : node.outdated ? `${node.node} needs an update` : `${node.node}: ${health}` }, [
       el('span', { className: `adm-dot ${health}` }), node.node,
     ]);
   }));

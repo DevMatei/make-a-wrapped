@@ -3580,3 +3580,16 @@ details.panel > summary:hover {
 .intro__meta a.intro__support {
   color: var(--accent);
 }
+
+.adm-slow th:nth-child(2),
+.adm-slow td:nth-child(2),
+.adm-slow th:last-child,
+.adm-slow td:last-child {
+  text-align: left;
+}
+
+.adm-slow td:last-child {
+  white-space: normal;
+  color: var(--faint);
+  min-width: 260px;
+}
