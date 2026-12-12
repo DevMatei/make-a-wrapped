@@ -1,0 +1,31 @@
+{
+  "name": "make-a-wrapped",
+  "version": "1.0.0",
+  "description": "client for the make a wrapped api: wrapped style posters from listenbrainz, last.fm, libre.fm, sonosphere or your own stats",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": ["index.js", "index.d.ts", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": ["wrapped", "listenbrainz", "lastfm", "librefm", "sonosphere", "music", "poster", "spotify-wrapped"],
+  "homepage": "https://wrapped.devmatei.com/docs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DevMatei/make-a-wrapped.git",
+    "directory": "clients/js"
+  },
+  "bugs": "https://github.com/DevMatei/make-a-wrapped/issues",
+  "author": "DevMatei",
+  "license": "MIT"
+}
