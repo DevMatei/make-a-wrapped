@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import contextvars
 import copy
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -16,12 +18,14 @@ import subprocess
 import sys
 import time
 import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from flask import Blueprint, Response, abort, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from . import catalog
+from .cache import TTLCache
 from . import node_stats
 from . import renderer
 from . import templates as template_store
@@ -111,13 +115,54 @@ def handle_http_error(error: HTTPException):
     return api_http_error_response(error)
 
 
+SPEC_PATH = "/api/v1/openapi.json"
+
+# (status, words in the message, what to do about it). first match wins
+ERROR_HINTS = (
+    (400, "either data or source", 'send "source" to pull stats from a music service, or "data" with your own artists and tracks. not both.'),
+    (400, "browser-only", 'read the stats from that server in your app, then send them as "data".'),
+    (400, "provider must be", 'use "listenbrainz", "lastfm", "librefm" or "sonosphere".'),
+    (400, "range", 'range.preset is one of this_year, last_year, last_12_months, last_6_months, this_month, last_month, all_time, '
+                   'specific_month (with month and year), specific_year (with year) or custom (with start and end as YYYY-MM-DD).'),
+    (400, "unsupported", f"remove the fields named in the message. every allowed field is in {SPEC_PATH}."),
+    (400, "template must be", 'use a slug from GET /api/v1/templates, like "black".'),
+    (400, "multipart", 'send two parts: "payload" with the JSON body and "artwork" with the image file.'),
+    (400, "json", "check the body is valid JSON and a single object."),
+    (400, "image", "send a PNG, JPEG or WebP. as a data url in JSON, or as the artwork file in multipart."),
+    (400, "", f"check the request against {SPEC_PATH}."),
+    (404, "template", 'list the real slugs with GET /api/v1/templates. "black" always exists.'),
+    (404, "", f"the endpoints are POST /api/v1/wrapped and the /api/v1/templates routes. see {SPEC_PATH}."),
+    (405, "", f"check the method. see {SPEC_PATH}."),
+    (411, "", "set Content-Length. most http clients do this for you when you pass the file as bytes."),
+    (413, "", "keep the JSON under 64 KiB and the artwork under 10 MiB. resize the image before sending."),
+    (415, "", 'send JSON with "Content-Type: application/json", or multipart/form-data when you upload artwork.'),
+    (422, "artwork", "try another image. PNG or JPEG under 10 MiB and 40 megapixels works."),
+    (422, "", 'that template can\'t render right now. try "black" and tell me on discord which slug broke.'),
+    (429, "", "you hit the per-ip limit. wait Retry-After seconds, then try again. if your app needs more, ask on discord."),
+    (502, "", "check the username exists on that service and its listens are public. if it does, the service is probably down, try again in a few minutes."),
+    (503, "", "the server is busy. wait Retry-After seconds, then retry with backoff. a few times at most."),
+)
+
+
+def error_hint(status: int, message: str) -> str:
+    text = (message or "").lower()
+    for code, words, hint in ERROR_HINTS:
+        if code == status and words in text:
+            return hint
+    return ""
+
+
+def error_body(code: str, message: str, status: int, hint: str = "") -> dict:
+    body = {"code": code, "message": message}
+    hint = hint or error_hint(status, message)
+    if hint:
+        body["hint"] = hint
+    body["docs"] = "https://wrapped.devmatei.com/developers"
+    return {"error": body}
+
+
 def api_http_error_response(error: HTTPException) -> Response:
-    response = jsonify({
-        "error": {
-            "code": error.name.lower().replace(" ", "_"),
-            "message": error.description,
-        }
-    })
+    response = jsonify(error_body(error.name.lower().replace(" ", "_"), error.description, error.code or 500))
     response.status_code = error.code or 500
     original_response = error.get_response()
     if original_response.headers.get("Retry-After"):
@@ -135,12 +180,10 @@ def handle_unexpected_error(error: Exception):
 
 def api_internal_error_response(error: Exception) -> Response:
     logger.exception("Unhandled API error", exc_info=error)
-    response = jsonify({
-        "error": {
-            "code": "internal_error",
-            "message": "The request could not be completed.",
-        }
-    })
+    response = jsonify(error_body(
+        "internal_error", "The request could not be completed.", 500,
+        hint="not your fault. if it keeps happening, open an issue with the request body (without usernames).",
+    ))
     response.status_code = 500
     _add_api_cors_headers(response)
     return response
@@ -300,7 +343,7 @@ def _optional_albums(fetch) -> list:
         return []
 
 
-def _provider_data(source: dict) -> tuple[dict, dict, object]:
+def _provider_request(source: dict) -> tuple[str, str, object, int]:
     service = source.get("provider")
     if not isinstance(service, str):
         abort(400, description="source.provider must be a string.")
@@ -356,24 +399,44 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
     if type(item_count) is not int or not 1 <= item_count <= MAX_RANKED_ITEMS:
         abort(400, description=f"source.limit must be an integer from 1 to {MAX_RANKED_ITEMS}.")
     count = clamp_top_number(item_count)
-    try:
-        if service in LB_COMPATIBLE_SERVICES:
-            artists = [item.get("artist_name", "Unknown artist") for item in get_top_artists_payload(username, count, range_obj=range_obj, service=service)]
-            tracks = [item.get("track_name", "Unknown track") for item in get_top_tracks_payload(username, count, range_obj=range_obj, service=service)]
-            albums = _optional_albums(
+    return service, username, range_obj, count
+
+
+_provider_pool = ThreadPoolExecutor(max_workers=24, thread_name_prefix="api-provider")
+
+
+def _background(fn, *args) -> Future:
+    # copy the request context so logging, stats and app config still work in the thread
+    return _provider_pool.submit(contextvars.copy_context().run, fn, *args)
+
+
+def _provider_stats(service: str, username: str, range_obj, count: int) -> dict:
+    if service in LB_COMPATIBLE_SERVICES:
+        jobs = {
+            "artists": lambda: [item.get("artist_name", "Unknown artist") for item in get_top_artists_payload(username, count, range_obj=range_obj, service=service)],
+            "tracks": lambda: [item.get("track_name", "Unknown track") for item in get_top_tracks_payload(username, count, range_obj=range_obj, service=service)],
+            "albums": lambda: _optional_albums(
                 lambda: [item.get("release_name", "Unknown album") for item in get_top_releases_payload(username, count, range_obj=range_obj, service=service)]
-            )
-            minutes = estimate_total_listen_minutes(username, range_obj=range_obj, service=service)
-            genre = get_top_genre(username, range_obj=range_obj, service=service)
-        else:
-            artists = get_lastfm_top_artists(username, count, range_obj=range_obj, service=service)
-            tracks = get_lastfm_top_tracks(username, count, range_obj=range_obj, service=service)
-            albums = _optional_albums(lambda: get_lastfm_top_albums(username, count, range_obj=range_obj, service=service))
-            minutes = estimate_lastfm_listen_minutes(username, range_obj=range_obj, service=service)
-            genre = get_lastfm_top_genre(username, range_obj=range_obj, service=service)
+            ),
+            "minutes": lambda: estimate_total_listen_minutes(username, range_obj=range_obj, service=service),
+            "genre": lambda: get_top_genre(username, range_obj=range_obj, service=service),
+        }
+    else:
+        jobs = {
+            "artists": lambda: get_lastfm_top_artists(username, count, range_obj=range_obj, service=service),
+            "tracks": lambda: get_lastfm_top_tracks(username, count, range_obj=range_obj, service=service),
+            "albums": lambda: _optional_albums(lambda: get_lastfm_top_albums(username, count, range_obj=range_obj, service=service)),
+            "minutes": lambda: estimate_lastfm_listen_minutes(username, range_obj=range_obj, service=service),
+            "genre": lambda: get_lastfm_top_genre(username, range_obj=range_obj, service=service),
+        }
+    futures = {name: _background(job) for name, job in jobs.items()}
+    try:
+        results = {name: future.result() for name, future in futures.items()}
     except Exception:
         logger.exception("Provider lookup failed for %s", service)
         abort(502, description="The selected music provider could not return Wrapped data.")
+    artists, tracks, albums = results["artists"], results["tracks"], results["albums"]
+    minutes, genre = results["minutes"], results["genre"]
 
     data = {
         "artists": [_clean_text(value, "provider artist") for value in artists[:count]],
@@ -390,6 +453,13 @@ def _provider_data(source: dict) -> tuple[dict, dict, object]:
             "is_custom": range_obj.is_custom,
         },
     }
+    return data
+
+
+
+def _provider_data(source: dict) -> tuple[dict, dict, object]:
+    service, username, range_obj, count = _provider_request(source)
+    data = _provider_stats(service, username, range_obj, count)
     return data, {"type": "provider", "provider": service, "username": username}, range_obj
 
 
@@ -751,6 +821,92 @@ def _render_image(
     return image_bytes
 
 
+# identical provider requests share one result for a minute, about as long as the stats caches
+# keep their data anyway. a retry that lands while the first is still rendering waits for it
+_poster_cache = TTLCache(ttl=60, max_size=200, max_bytes=32 * 1024 * 1024, sizeof=lambda value: len(value[0]))
+
+
+def _poster_key(payload: dict, template: dict) -> str | None:
+    try:
+        request_part = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        template_part = json.dumps(template, sort_keys=True, separators=(",", ":"), default=str)
+    except (TypeError, ValueError):
+        return None
+    resonus = request.headers.get("X-Wrapped-Client", "").strip().lower() == "resonus"
+    digest = hashlib.sha256(f"{request_part}|{template_part}|{resonus}".encode("utf-8")).hexdigest()
+    return digest
+
+
+def _make_poster(payload: dict, uploaded_artwork, selected_template: dict, output_format: str) -> tuple[bytes, dict | None]:
+    with node_stats.phase("queue"):
+        got_slot = _acquire_render_slot()
+    if not got_slot:
+        abort(503, description="The render queue is full or timed out. Retry shortly.")
+    try:
+        range_obj = None
+        source_info = None
+        image_data = None
+        artwork_future = None
+        if "source" in payload:
+            if uploaded_artwork:
+                abort(400, description="Uploaded artwork is supported with custom data requests only.")
+            source = payload["source"]
+            if not isinstance(source, dict) or source.get("type") != "provider":
+                abort(400, description="source.type must be provider.")
+            service, username, range_obj, count = _provider_request(source)
+            source_info = {"type": "provider", "provider": service, "username": username}
+            # start the artwork next to the stats. it's checked again below in the same order as before
+            try:
+                early_artwork = _artwork_options(payload.get("artwork"), source_info, range_obj)
+            except HTTPException:
+                early_artwork = None
+            if early_artwork and selected_template.get("artwork", {}).get("enabled", True):
+                artwork_future = _background(_provider_artwork, *early_artwork)
+            with node_stats.phase("fetch stats"):
+                data = _provider_stats(service, username, range_obj, count)
+        else:
+            data, image_data = _custom_data(payload["data"])
+            if uploaded_artwork:
+                if image_data:
+                    abort(400, description="Choose either data.artwork or the multipart artwork file.")
+                with node_stats.phase("clean artwork"):
+                    image_data = _sanitize_uploaded_artwork(uploaded_artwork)
+            elif image_data:
+                with node_stats.phase("clean artwork"):
+                    image_data = _sanitize_uploaded_artwork(image_data)
+            artwork_options_raw = payload.get("artwork")
+            if image_data and isinstance(artwork_options_raw, dict) and set(artwork_options_raw) - {"fit"}:
+                abort(400, description="Choose either data.artwork or an artwork provider source.")
+
+        artwork_options = _artwork_options(payload.get("artwork"), source_info, range_obj)
+        artwork_fit = payload.get("artwork", {}).get("fit", "cover") if isinstance(payload.get("artwork"), dict) else "cover"
+        if artwork_options:
+            artwork_source, artwork_range = artwork_options
+            if selected_template.get("artwork", {}).get("enabled", True) and not image_data:
+                with node_stats.phase("artwork"):
+                    if artwork_future is not None:
+                        image_data = artwork_future.result()
+                    else:
+                        image_data = _provider_artwork(artwork_source, artwork_range)
+
+        render_template = copy.deepcopy(selected_template)
+        if image_data and isinstance(render_template.get("artwork"), dict):
+            render_template["artwork"]["contain"] = artwork_fit == "contain"
+            if artwork_options and artwork_options[0].get("source") == "release":
+                render_template["artwork"]["cropFocus"] = "center"
+        # partner watermark only on official templates, community ones keep the normal mark
+        cobrand = None
+        if selected_template.get("origin") == "official":
+            if source_info and source_info.get("provider") == "sonosphere":
+                cobrand = "sonosphere"
+            elif request.headers.get("X-Wrapped-Client", "").strip().lower() == "resonus":
+                cobrand = "resonus"
+        image_bytes = _render_image(render_template, data, image_data, output_format, cobrand=cobrand)
+    finally:
+        _render_slots.release()
+    return image_bytes, source_info
+
+
 @bp.route("/wrapped", methods=["POST", "OPTIONS"])
 @rate_limit(IMAGE_RATE_LIMIT)
 def generate_wrapped_api() -> Response:
@@ -774,59 +930,19 @@ def generate_wrapped_api() -> Response:
     except template_store.TemplateUnavailableError:
         abort(404, description="Template not found.")
 
-    with node_stats.phase("queue"):
-        got_slot = _acquire_render_slot()
-    if not got_slot:
-        abort(503, description="The render queue is full or timed out. Retry shortly.")
-    try:
-        range_obj = None
-        source_info = None
-        image_data = None
-        if "source" in payload:
-            if uploaded_artwork:
-                abort(400, description="Uploaded artwork is supported with custom data requests only.")
-            source = payload["source"]
-            if not isinstance(source, dict) or source.get("type") != "provider":
-                abort(400, description="source.type must be provider.")
-            with node_stats.phase("fetch stats"):
-                data, source_info, range_obj = _provider_data(source)
-        else:
-            data, image_data = _custom_data(payload["data"])
-            if uploaded_artwork:
-                if image_data:
-                    abort(400, description="Choose either data.artwork or the multipart artwork file.")
-                with node_stats.phase("clean artwork"):
-                    image_data = _sanitize_uploaded_artwork(uploaded_artwork)
-            elif image_data:
-                with node_stats.phase("clean artwork"):
-                    image_data = _sanitize_uploaded_artwork(image_data)
-            artwork_options_raw = payload.get("artwork")
-            if image_data and isinstance(artwork_options_raw, dict) and set(artwork_options_raw) - {"fit"}:
-                abort(400, description="Choose either data.artwork or an artwork provider source.")
+    cache_key = None if uploaded_artwork or "source" not in payload else _poster_key(payload, selected_template)
+    if cache_key is None:
+        image_bytes, source_info = _make_poster(payload, uploaded_artwork, selected_template, output_format)
+    else:
+        made = []
 
-        artwork_options = _artwork_options(payload.get("artwork"), source_info, range_obj)
-        artwork_fit = payload.get("artwork", {}).get("fit", "cover") if isinstance(payload.get("artwork"), dict) else "cover"
-        if artwork_options:
-            artwork_source, artwork_range = artwork_options
-            if selected_template.get("artwork", {}).get("enabled", True) and not image_data:
-                with node_stats.phase("artwork"):
-                    image_data = _provider_artwork(artwork_source, artwork_range)
+        def make():
+            made.append(True)
+            return _make_poster(payload, uploaded_artwork, selected_template, output_format)
 
-        render_template = copy.deepcopy(selected_template)
-        if image_data and isinstance(render_template.get("artwork"), dict):
-            render_template["artwork"]["contain"] = artwork_fit == "contain"
-            if artwork_options and artwork_options[0].get("source") == "release":
-                render_template["artwork"]["cropFocus"] = "center"
-        # partner watermark only on official templates, community ones keep the normal mark
-        cobrand = None
-        if selected_template.get("origin") == "official":
-            if source_info and source_info.get("provider") == "sonosphere":
-                cobrand = "sonosphere"
-            elif request.headers.get("X-Wrapped-Client", "").strip().lower() == "resonus":
-                cobrand = "resonus"
-        image_bytes = _render_image(render_template, data, image_data, output_format, cobrand=cobrand)
-    finally:
-        _render_slots.release()
+        image_bytes, source_info = _poster_cache.get_or_compute(cache_key, make)
+        if not made:
+            node_stats.record_event("poster from cache")
 
     try:
         requested_client = request.headers.get("X-Wrapped-Client", "").strip().lower()
@@ -864,6 +980,13 @@ def _cacheable_json(body: dict, max_age: int) -> Response:
     response.headers["Cache-Control"] = f"public, max-age={max_age}, stale-while-revalidate={max_age * 5}"
     response.add_etag()
     return response.make_conditional(request)
+
+
+@bp.route("/openapi.json", methods=["GET"])
+def openapi_spec() -> Response:
+    response = current_app.send_static_file("openapi.json")
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
 
 
 @bp.route("/templates", methods=["GET"])

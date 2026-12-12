@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,11 +25,61 @@ class ApiTestCase(unittest.TestCase):
         self.app = create_app()
         self.app.config.update(TESTING=True, RATELIMIT_ENABLED=False)
         self.client = self.app.test_client()
+        api._poster_cache.clear()
 
     def patch(self, target, attribute, **kwargs):
         patcher = mock.patch.object(target, attribute, **kwargs)
         self.addCleanup(patcher.stop)
         return patcher.start()
+
+
+class DeveloperPageTests(ApiTestCase):
+    def test_docs_page_is_served_and_matches_the_markdown(self):
+        import subprocess, sys
+        page = self.client.get("/docs")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'id="client-packages"', page.data)
+        page.close()
+        script = Path(__file__).resolve().parents[2] / "scripts" / "build_docs.py"
+        result = subprocess.run([sys.executable, str(script), "--check"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_privacy_page_is_served_and_fonts_stay_local(self):
+        page = self.client.get("/privacy")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"legal@devmatei.com", page.data)
+        page.close()
+
+        fonts = self.client.get("/fonts.css")
+        self.assertEqual(fonts.status_code, 200)
+        self.assertIn(b"/font/render/Geist-400.ttf", fonts.data)
+        fonts.close()
+
+        static = Path(__file__).resolve().parents[2] / "static"
+        for html in static.glob("*.html"):
+            self.assertNotIn("fonts.googleapis.com", html.read_text(encoding="utf-8"), html.name)
+
+    def test_developer_page_and_openapi_spec_are_served(self):
+        page = self.client.get("/developers")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"js/developers.js", page.data)
+        page.close()
+
+        spec = self.client.get("/api/v1/openapi.json")
+        self.assertEqual(spec.status_code, 200)
+        self.assertEqual(spec.headers["Access-Control-Allow-Origin"], "*")
+        body = spec.get_json()
+        self.assertEqual(body["servers"][0]["url"], "https://wrapped.devmatei.com/api/v1")
+        self.assertIn("/wrapped", body["paths"])
+        spec.close()
+
+        llms = self.client.get("/llms.txt")
+        self.assertEqual(llms.status_code, 200)
+        self.assertIn(b"/api/v1/openapi.json", llms.data)
+        llms.close()
+
+    def test_playground_is_always_a_known_client(self):
+        self.assertIn("playground", api.API_STATS_CLIENTS)
 
 
 class WrappedApiTests(ApiTestCase):
@@ -139,6 +190,58 @@ class WrappedApiTests(ApiTestCase):
                 self.assertEqual(tracks.call_args.args[1], expected)
                 self.assertEqual(artwork.call_args.args[1], api.resolve_preset("last_year"))
 
+    def test_identical_provider_requests_share_one_render(self):
+        artists, _, _, _, _ = self.mock_listenbrainz()
+        self.patch(api, "_provider_artwork", return_value=None)
+        render = self.patch(api, "_render_image", return_value=b"generated image")
+        payload = {"source": {"type": "provider", "provider": "listenbrainz", "username": "fan"}}
+
+        first = self.post(payload)
+        second = self.post(payload)
+        other = self.client.post("/api/v1/wrapped", data=json.dumps(payload), content_type="application/json",
+                                 headers={"X-Wrapped-Client": "resonus"})
+
+        self.assertEqual([first.data, second.data, other.data], [b"generated image"] * 3)
+        self.assertEqual(second.headers["Content-Type"], first.headers["Content-Type"])
+        self.assertEqual(render.call_count, 2)
+        self.assertEqual(artists.call_count, 2)
+        self.assertEqual(self.record_generation.call_count, 3)
+
+    def test_failed_provider_requests_are_not_cached(self):
+        self.mock_listenbrainz()
+        self.patch(api, "get_top_tracks_payload", side_effect=RuntimeError("down"))
+        payload = {"source": {"type": "provider", "provider": "listenbrainz", "username": "fan"}}
+
+        self.assertEqual(self.post(payload).status_code, 502)
+        self.patch(api, "get_top_tracks_payload", return_value=[{"track_name": "t"}])
+        self.patch(api, "_provider_artwork", return_value=None)
+        self.patch(api, "_render_image", return_value=b"generated image")
+        self.assertEqual(self.post(payload).status_code, 200)
+
+    def test_provider_lookups_and_artwork_run_side_by_side(self):
+        def slow(value):
+            def run(*args, **kwargs):
+                time.sleep(0.3)
+                return value
+            return run
+
+        self.patch(api, "get_top_artists_payload", side_effect=slow([{"artist_name": "a"}]))
+        self.patch(api, "get_top_tracks_payload", side_effect=slow([{"track_name": "t"}]))
+        self.patch(api, "get_top_releases_payload", side_effect=slow([{"release_name": "r"}]))
+        self.patch(api, "estimate_total_listen_minutes", side_effect=slow("42"))
+        self.patch(api, "get_top_genre", side_effect=slow("Rock"))
+        self.patch(api, "_provider_artwork", side_effect=slow(None))
+        render = self.patch(api, "_render_image", return_value=b"generated image")
+
+        started = time.perf_counter()
+        response = self.post({"source": {"type": "provider", "provider": "listenbrainz", "username": "fan"}})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLess(time.perf_counter() - started, 1.2)
+        data = render.call_args.args[1]
+        self.assertEqual((data["artists"], data["tracks"], data["albums"], data["minutes"], data["genre"]),
+                         (["a"], ["t"], ["r"], "42", "Rock"))
+
     def test_api_generation_records_allowlisted_client(self):
         self.patch(api, "API_STATS_CLIENTS", new=frozenset({"navidrome-app"}))
         self.mock_listenbrainz()
@@ -231,6 +334,23 @@ class WrappedApiTests(ApiTestCase):
         self.assertEqual(preflight.status_code, 204)
         self.assertEqual((crashed.status_code, crashed.get_json()["error"]["code"]), (500, "internal_error"))
         self.assertNotIn("private detail", crashed.get_data(as_text=True))
+
+    def test_errors_say_how_to_fix_them(self):
+        cases = (
+            ({"source": {"type": "provider", "provider": "spotify", "username": "a"}}, 400, "listenbrainz"),
+            ({"data": {"artists": ["A"]}, "template": "nope-not-real"}, 404, "GET /api/v1/templates"),
+            ({"data": {"artists": ["A"]}, "colour": "red"}, 400, "openapi.json"),
+            ({"source": {"type": "provider", "provider": "lastfm", "username": "a", "range": {"preset": "forever"}}}, 400, "this_year"),
+        )
+        for body, status, words in cases:
+            with self.subTest(body=body):
+                response = self.post(body)
+                error = response.get_json()["error"]
+                self.assertEqual(response.status_code, status)
+                self.assertIn(words, error["hint"])
+                self.assertEqual(error["docs"], "https://wrapped.devmatei.com/developers")
+        wrong_type = self.client.post("/api/v1/wrapped", data="x", content_type="text/plain")
+        self.assertIn("application/json", wrong_type.get_json()["error"]["hint"])
 
     def test_render_queue_waits_then_gives_up(self):
         slots = self.patch(api, "_render_slots")
