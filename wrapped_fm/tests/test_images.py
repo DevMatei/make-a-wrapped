@@ -59,5 +59,14 @@ class ImageCacheTestCase(unittest.TestCase):
         self.assertEqual(len(list(Path(self.dir.name).glob("*.art"))), 1)
 
 
+class ArtistAliasTestCase(unittest.TestCase):
+    def test_ye_is_looked_up_as_kanye_west(self):
+        # by name last.fm turns "Ye" into Yes, and it has nothing under his mbid
+        with mock.patch.object(images, "_resolve_provider", return_value=mock.Mock(api_key="key")), \
+                mock.patch.object(images, "_lookup_lastfm_album_image", return_value=None) as lookup:
+            images._download_lastfm_artist_image_uncached("Ye", "164f0d73-1234-4e2c-8743-d77bf2191051", "lastfm")
+        lookup.assert_called_once_with("Kanye West", None, service="lastfm")
+
+
 if __name__ == "__main__":
     unittest.main()
