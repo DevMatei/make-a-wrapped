@@ -9,8 +9,12 @@ the api turns listening stats into a finished wrapped poster. send stats from a 
 | **auth** | none, no account or api key |
 | **success** | image bytes, `image/png` by default or `image/svg+xml` |
 | **errors** | always json, even when you asked for an image |
+| **clients** | `npm install make-a-wrapped`, `pip install make-a-wrapped` |
+| **try it** | [wrapped.devmatei.com/developers](https://wrapped.devmatei.com/developers) |
+| **spec** | [openapi.json](https://wrapped.devmatei.com/api/v1/openapi.json) |
+| **stability** | v1 won't get breaking changes. new fields can show up, so ignore ones you don't know |
 
-**contents:** [quick start](#quick-start) · [request fields](#request-fields) · [providers](#use-a-provider) · [custom data](#custom-data) · [artwork](#artwork) · [templates](#templates) · [template catalog](#template-catalog) · [stats and privacy](#stats-and-privacy) · [errors](#errors) · [limits](#limits) · [running it locally](#running-it-locally)
+**contents:** [quick start](#quick-start) · [client packages](#client-packages) · [request fields](#request-fields) · [providers](#use-a-provider) · [custom data](#custom-data) · [artwork](#artwork) · [templates](#templates) · [template catalog](#template-catalog) · [errors](#errors) · [limits](#limits) · [stats and privacy](#stats-and-privacy) · [running it locally](#running-it-locally)
 
 ## quick start
 
@@ -42,15 +46,50 @@ curl --fail-with-body https://wrapped.devmatei.com/api/v1/wrapped \
   --output wrapped.png
 ```
 
-API clients can optionally identify their integration with `X-Wrapped-Client: client-id`. Only ids configured in `APP_STATS_API_CLIENTS` are broken out by name on the public [stats page](https://wrapped.devmatei.com/stats); other calls are grouped as unidentified API clients. This id is used only in aggregate daily counts.
+send `X-Wrapped-Client: your-app-id` with every request so your app shows up by name on the [stats page](https://wrapped.devmatei.com/stats). it's only used for daily counts.
 
-## stats and privacy
+## client packages
 
-`/stats` shows total generations, daily activity, music services, templates and allowlisted API clients. Counts are stored as daily aggregate counters and sync across configured instances. Provider, channel, client and generation-template breakdowns begin with this tracking update; earlier totals can’t be split retroactively. Usernames, listening data, artwork and request bodies are not recorded in the stats counters.
+official clients for javascript and python. no dependencies, and they handle `X-Wrapped-Client`, `Retry-After`, backoff and errors for you, so use them unless you have a reason not to.
 
-### from javascript
+```sh
+npm install make-a-wrapped
+```
 
-check `response.ok` before treating the body as an image. on failure, read the json error:
+```js
+import { MakeAWrapped, WrappedError } from "make-a-wrapped";
+
+const wrapped = new MakeAWrapped({ client: "my-app" });
+
+try {
+  const poster = await wrapped.wrapped({ provider: "lastfm", username: "rj", range: "this_year" });
+  img.src = URL.createObjectURL(poster.blob());
+} catch (error) {
+  if (error instanceof WrappedError) showToUser(error.message);
+}
+```
+
+works in node 18+, deno, bun and browsers, with typescript types. [readme](https://github.com/DevMatei/make-a-wrapped/tree/main/clients/js)
+
+```sh
+pip install make-a-wrapped
+```
+
+```python
+from make_a_wrapped import MakeAWrapped, WrappedError
+
+wrapped = MakeAWrapped("my-app")
+poster = wrapped.wrapped(provider="lastfm", username="rj", range="this_year")
+poster.save("wrapped.png")
+```
+
+python 3.9+. [readme](https://github.com/DevMatei/make-a-wrapped/tree/main/clients/python)
+
+both take `baseUrl` / `base_url` if you run your own server, and both are MIT, so you can ship them in anything.
+
+### plain fetch
+
+without the package, check `response.ok` before treating the body as an image. on failure, read the json error:
 
 ```js
 const response = await fetch("https://wrapped.devmatei.com/api/v1/wrapped", {
@@ -344,16 +383,25 @@ catalog responses have an `ETag` and `Cache-Control: public, max-age=60` (`max-a
 
 ## errors
 
-every api error has the same json shape, including bad input, unknown api paths, rate limits and renderer failures. the status code tells you the kind of error, `error.code` and `error.message` explain it.
+every api error has the same json shape, including bad input, unknown api paths, rate limits and renderer failures.
 
 ```json
 {
   "error": {
-    "code": "bad_request",
-    "message": "data.artists must be an array of strings."
+    "code": "not_found",
+    "message": "Template not found.",
+    "hint": "list the real slugs with GET /api/v1/templates. \"black\" always exists.",
+    "docs": "https://wrapped.devmatei.com/developers"
   }
 }
 ```
+
+| field | what it's for |
+| --- | --- |
+| `code` | machine readable, branch on this |
+| `message` | what went wrong, safe to show your users |
+| `hint` | how to fix the request. written for you (or your coding assistant), not for users |
+| `docs` | where to read more |
 
 | status | meaning | what to do |
 | --- | --- | --- |
@@ -394,6 +442,10 @@ previews get a higher limit because one page of thumbnails is a lot of requests.
 | generated file | 12 MiB |
 
 rendering eats cpu and memory, so the server caps concurrent renders and keeps a bounded wait queue. the docker compose setup runs two gunicorn workers with sixteen threads each, two active renders per worker, and redis backed rate limits shared between workers. requests that can't be served in time get a `503` with `Retry-After`, so retry with exponential backoff and some jitter.
+
+## stats and privacy
+
+[/stats](https://wrapped.devmatei.com/stats) shows daily counts: posters made, which service, template and app. that's all that's kept. usernames, listening data, artwork and request bodies are never stored or logged. the full detail, and how to get a data processing agreement for your app, is on the [privacy page](https://wrapped.devmatei.com/privacy).
 
 ## running it locally
 

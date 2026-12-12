@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Wrapped API for developers | Make a Wrapped</title>
+    <meta name="description" content="Free wrapped poster API. Send a ListenBrainz, Last.fm, Libre.fm or Sonosphere username, or your own stats, get a PNG or SVG back. No key, no signup, open source.">
+    <meta name="robots" content="index, follow">
+    <meta name="author" content="DevMatei">
+    <link rel="canonical" href="https://wrapped.devmatei.com/developers">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Wrapped API for developers | Make a Wrapped">
+    <meta property="og:description" content="Free wrapped poster API. No key, no account. Try it in the browser.">
+    <meta property="og:url" content="https://wrapped.devmatei.com/developers">
+    <meta property="og:site_name" content="Make a Wrapped">
+    <meta property="og:image" content="https://wrapped.devmatei.com/img/og/home.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://wrapped.devmatei.com/img/og/home.jpg">
+    <meta name="theme-color" content="#15121f">
+    <meta name="color-scheme" content="dark">
+    <script>try{var t=localStorage.getItem('wrapped-theme');document.documentElement.dataset.theme=/^(lavender|mint|sunset)$/.test(t)?t:'lavender'}catch(e){document.documentElement.dataset.theme='lavender'}</script>
+    <link rel="icon" type="image/svg+xml" href="favicon-lavender.svg">
+    <link rel="stylesheet" href="/fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="js/site.js"></script>
+    <script type="module" src="js/developers.js"></script>
+  </head>
+  <body>
+    <header class="topline">
+      <a href="/">make a wrapped</a> <span aria-hidden="true">/</span> <span aria-current="page">developers</span>
+    </header>
+    <main class="page dev-page">
+      <header class="dev-head">
+        <h1>make a wrapped api <span class="dev-tag">v1</span></h1>
+        <p>
+          the thing that renders posters on this site, opened up for other apps. you send a username or your own stats, you get a png or svg back.
+          no key, no signup. i run it myself and other apps already ship with it, details below.
+        </p>
+        <p class="dev-meta">
+          <span>base url <code>https://wrapped.devmatei.com/api/v1</code></span>
+          <span>auth: none</span>
+          <span>json in, image out</span>
+        </p>
+        <p class="dev-count" id="dev-count" hidden></p>
+        <p class="dev-links">
+          <a href="/docs">full docs</a> ·
+          <a href="/api/v1/openapi.json">openapi.json</a> ·
+          <a href="https://github.com/DevMatei/make-a-wrapped/blob/main/wrapped_fm/api.py" target="_blank" rel="noopener noreferrer">source</a> ·
+          <a href="https://github.com/DevMatei/make-a-wrapped/releases" target="_blank" rel="noopener noreferrer">changelog</a> ·
+          <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a>
+        </p>
+      </header>
+
+      <section class="dev-section" aria-labelledby="try-title">
+        <h2 id="try-title">try it</h2>
+        <p class="dev-note">this hits the real api. the code updates as you change things.</p>
+        <div class="dev-try">
+          <div class="dev-try__left">
+            <form id="dev-form" class="dev-form" novalidate>
+              <div class="dev-form__row">
+                <label class="field">
+                  <span class="label">source</span>
+                  <select id="dev-provider">
+                    <option value="listenbrainz">listenbrainz</option>
+                    <option value="lastfm">last.fm</option>
+                    <option value="librefm">libre.fm</option>
+                    <option value="sonosphere">sonosphere</option>
+                    <option value="custom">custom data</option>
+                  </select>
+                </label>
+                <label class="field" id="dev-username-field">
+                  <span class="label">username</span>
+                  <input id="dev-username" type="text" autocomplete="off" spellcheck="false" placeholder="rj" maxlength="64">
+                </label>
+              </div>
+              <div class="dev-form__custom" id="dev-custom" hidden>
+                <div class="dev-form__row">
+                  <label class="field">
+                    <span class="label">artists, one per line</span>
+                    <textarea id="dev-artists" rows="3">Artist One
+Artist Two
+Artist Three</textarea>
+                  </label>
+                  <label class="field">
+                    <span class="label">tracks, one per line</span>
+                    <textarea id="dev-tracks" rows="3">Track One
+Track Two
+Track Three</textarea>
+                  </label>
+                </div>
+                <div class="dev-form__row">
+                  <label class="field">
+                    <span class="label">minutes</span>
+                    <input id="dev-minutes" type="number" min="0" value="12345">
+                  </label>
+                  <label class="field">
+                    <span class="label">genre</span>
+                    <input id="dev-genre" type="text" value="Indie rock" maxlength="120">
+                  </label>
+                </div>
+              </div>
+              <div class="dev-form__row">
+                <label class="field" id="dev-range-field">
+                  <span class="label">range</span>
+                  <select id="dev-range">
+                    <option value="this_year">this_year</option>
+                    <option value="last_12_months">last_12_months</option>
+                    <option value="last_6_months">last_6_months</option>
+                    <option value="last_year">last_year</option>
+                    <option value="this_month">this_month</option>
+                    <option value="all_time">all_time</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="label">template</span>
+                  <select id="dev-template">
+                    <option value="black">black</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="label">format</span>
+                  <select id="dev-format">
+                    <option value="png">png</option>
+                    <option value="svg">svg</option>
+                  </select>
+                </label>
+              </div>
+              <div class="dev-form__send">
+                <button type="submit" class="btn" id="dev-run">send request</button>
+                <p class="hint" id="dev-status" role="status" aria-live="polite"></p>
+              </div>
+            </form>
+
+            <div class="dev-code">
+              <div class="dev-code__tabs" role="tablist" aria-label="code language">
+                <button type="button" role="tab" data-lang="curl" aria-selected="true">curl</button>
+                <button type="button" role="tab" data-lang="js" aria-selected="false">js</button>
+                <button type="button" role="tab" data-lang="python" aria-selected="false">python</button>
+                <button type="button" class="dev-code__copy" id="dev-copy">copy</button>
+              </div>
+              <pre class="dev-code__body"><code id="dev-code"></code></pre>
+            </div>
+          </div>
+
+          <figure class="dev-result" id="dev-result">
+            <figcaption class="dev-result__bar">
+              <span id="dev-meta">response</span>
+              <a id="dev-download" download hidden>save</a>
+            </figcaption>
+            <div class="dev-result__frame" id="dev-frame">
+              <p class="dev-result__empty" id="dev-empty">nothing sent yet</p>
+              <img id="dev-image" alt="" hidden>
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="dev-section" aria-labelledby="endpoints-title">
+        <h2 id="endpoints-title">endpoints</h2>
+        <div class="dev-table-wrap">
+          <table class="dev-table">
+            <tbody>
+              <tr><td><code>POST</code></td><td><code>/wrapped</code></td><td>render a poster from a provider or your own data</td><td>15/min</td></tr>
+              <tr><td><code>GET</code></td><td><code>/templates</code></td><td>list templates, filter, search, page with a cursor</td><td>120/min</td></tr>
+              <tr><td><code>GET</code></td><td><code>/templates/{slug}</code></td><td>one template, with its full json definition</td><td>120/min</td></tr>
+              <tr><td><code>GET</code></td><td><code>/templates/{slug}/preview.png</code></td><td>preview with sample stats, <code>?size=sm|md|lg</code></td><td>240/min</td></tr>
+              <tr><td><code>GET</code></td><td><code>/openapi.json</code></td><td>the spec, for postman, insomnia or codegen</td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="dev-note">limits are per ip. errors are always json, <code>{"error": {"code", "message", "hint", "docs"}}</code>. <code>message</code> is safe to show users, <code>hint</code> says how to fix the request. 429/503 come with <code>Retry-After</code>.</p>
+      </section>
+
+      <section class="dev-section dev-deal" aria-labelledby="deal-title">
+        <h2 id="deal-title">before you build on it</h2>
+        <ul>
+          <li><strong>who runs it.</strong> me, <a href="https://devmatei.com" target="_blank" rel="noopener noreferrer">matei</a>. side project, on my homelab plus a second server a friend hosts, behind cloudflare. not a company, nobody to sell it to.</li>
+          <li><strong>cost.</strong> free, no paid tier. it's agpl, so if i ever disappear you can run the same thing with <code>docker compose up</code> and point your app at it.</li>
+          <li><strong>breaking changes.</strong> v1 stays v1. i add fields, i don't rename or remove them. if something ever has to break it goes in a /v2 next to it, and i'll post on discord first.</li>
+          <li><strong>limits.</strong> if 15 a minute isn't enough for your app, tell me. i'd rather raise it than have you work around it.</li>
+          <li><strong>your users' data.</strong> the api doesn't save usernames, stats or uploaded images. it keeps a daily count per app, service and template, which is what <a href="/stats">/stats</a> shows. the full detail, and how to get a data processing agreement, is on the <a href="/privacy">privacy page</a>.</li>
+          <li><strong>when it breaks.</strong> ping me on <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a> or open an <a href="https://github.com/DevMatei/make-a-wrapped/issues" target="_blank" rel="noopener noreferrer">issue</a>. i usually answer the same day.</li>
+        </ul>
+      </section>
+
+      <section class="dev-section dev-ai" aria-labelledby="ai-title">
+        <h2 id="ai-title">building it with ai</h2>
+        <p>
+          i'm not against ai. use whatever helps you ship. what i don't want is an integration done <em>de mântuială</em>, as we say in romanian:
+          slapped together so it technically works once, then breaks for your users and shows up on my side as weird traffic.
+        </p>
+        <p>
+          if you integrate with this, you're doing it for your users, and i want it to be good for them too. so if an assistant writes the code,
+          start it from the real spec instead of letting it guess. paste this in, swap in your app's name, and then actually test it the way your users will.
+          stuck or not sure about something? ask on <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a>, i'd rather help early than debug it later.
+        </p>
+        <div class="dev-code">
+          <div class="dev-code__tabs">
+            <span class="dev-code__label">prompt for your coding assistant</span>
+            <button type="button" class="dev-code__copy" id="dev-prompt-copy">copy</button>
+          </div>
+          <pre class="dev-code__body dev-code__body--wrap"><code id="dev-prompt">i'm adding wrapped posters to my app with the make a wrapped api.
+before writing any code, read:
+- https://wrapped.devmatei.com/llms.txt
+- https://wrapped.devmatei.com/api/v1/openapi.json
+
+in javascript or typescript use the "make-a-wrapped" npm package, in python the "make-a-wrapped" pip package. they already handle retries, Retry-After and errors.
+
+rules:
+- only use fields that exist in the spec. unknown fields return 400, so don't guess or invent any.
+- send "X-Wrapped-Client: my-app" on every request (replace my-app with the app's id).
+- a render takes a few seconds. show a loading state and keep the ui responsive.
+- errors are json: {"error": {"code", "message", "hint", "docs"}}. show the message to the user, don't swallow it or replace it with "something went wrong". if you get one while testing, read the hint and fix the request.
+- on 429 or 503, wait for Retry-After, then retry with exponential backoff and jitter, a few times at most. never retry in a tight loop.
+- a 502 usually means a wrong username or the music service being down. tell the user that.
+- get templates from GET /templates and use links.preview for thumbnails. don't hardcode the list, only fall back to "black".
+- cache the template list and send If-None-Match.
+- one poster per user action. no prefetching, no background jobs rendering posters for lots of users.
+- let the user save or share the image with the platform's normal save or share options.
+- don't route requests through extra ips or proxies to get around rate limits. if the app needs more, the owner asks to be contacted on discord.
+
+when you're done, tell me what you built, which endpoints and fields you used, and anything you weren't sure about.</code></pre>
+        </div>
+        <p class="dev-note">the same summary is at <a href="/llms.txt">/llms.txt</a>, for tools that read that.</p>
+      </section>
+
+      <section class="dev-section" aria-labelledby="built-title">
+        <h2 id="built-title">who uses it</h2>
+        <ul class="dev-apps">
+          <li><a href="https://github.com/rodrigolitzius/Navalyze" target="_blank" rel="noopener noreferrer">navalyze</a>: <span>stats for your navidrome server. works out the numbers itself and sends them as custom data</span></li>
+        </ul>
+        <p class="dev-note">built something with it? send <code>X-Wrapped-Client: your-app</code> and tell me on discord. i'll add you here and you get your own line on /stats. honestly i just like seeing what people make with it.</p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>made by <a href="https://devmatei.com" target="_blank" rel="noopener noreferrer author">matei</a>, agpl on <a href="https://github.com/DevMatei/make-a-wrapped" target="_blank" rel="noopener noreferrer">github</a>, hang out on <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a> or <a href="https://ko-fi.com/F1F016B4WM" target="_blank" rel="noopener noreferrer">support it on ko-fi</a>. not affiliated with spotify, listenbrainz, last.fm, libre.fm or sonosphere. <a href="/privacy">privacy</a>.</p>
+    </footer>
+  </body>
+</html>
