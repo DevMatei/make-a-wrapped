@@ -20,6 +20,37 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 
+# usernames and keys ride along in upstream urls (/user/NAME/, ?user=NAME, subsonic's u=),
+# and error messages and tracebacks repeat those urls, so blank them before anything is written
+_REDACTIONS = (
+    (re.compile(r"(/(?:user|users)/)[^/\s?#'\"]+", re.IGNORECASE), r"\1<user>"),
+    (re.compile(r"([?&;](?:user|username|u|p|t|s|actor|userid|api_key|apikey|token|sk)=)[^&\s'\"#]+", re.IGNORECASE), r"\1<redacted>"),
+)
+
+
+def redact(text: str) -> str:
+    for pattern, replacement in _REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+class _RedactFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        record.msg, record.args = redact(message), ()
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text)
+        return True
+
+
+for _handler in logging.getLogger().handlers:
+    _handler.addFilter(_RedactFilter())
+
 LISTENBRAINZ_API = os.getenv("LISTENBRAINZ_API", "https://api.listenbrainz.org/1")
 ROCKSKY_API = os.getenv("ROCKSKY_API", "https://api.rocksky.app/xrpc").rstrip("/")
 SONOSPHERE_API = os.getenv("SONOSPHERE_API", "https://sonosphere.fm/1").rstrip("/")
@@ -127,7 +158,7 @@ API_STATS_CLIENTS = frozenset(
     value.strip().lower()
     for value in os.getenv("APP_STATS_API_CLIENTS", "").split(",")
     if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", value.strip().lower())
-)
+) | {"playground"}
 TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY")
 TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY")
 TURNSTILE_VERIFY_URL = os.getenv(

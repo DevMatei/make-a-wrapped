@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Privacy | Make a Wrapped</title>
+    <meta name="description" content="What Make a Wrapped does with your username and listening stats, where it goes and how long it stays. Short version: a few minutes in memory, then it's gone.">
+    <meta name="robots" content="index, follow">
+    <meta name="author" content="DevMatei">
+    <link rel="canonical" href="https://wrapped.devmatei.com/privacy">
+    <meta name="theme-color" content="#15121f">
+    <meta name="color-scheme" content="dark">
+    <script>try{var t=localStorage.getItem('wrapped-theme');document.documentElement.dataset.theme=/^(lavender|mint|sunset)$/.test(t)?t:'lavender'}catch(e){document.documentElement.dataset.theme='lavender'}</script>
+    <link rel="icon" type="image/svg+xml" href="favicon-lavender.svg">
+    <link rel="stylesheet" href="/fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="js/site.js"></script>
+  </head>
+  <body>
+    <header class="topline">
+      <a href="/">make a wrapped</a> <span aria-hidden="true">/</span> <span aria-current="page">privacy</span>
+    </header>
+    <main class="page dev-page">
+      <header class="dev-head">
+        <h1>privacy</h1>
+        <p>
+          no accounts, no tracking cookies, no third party ads, nothing sold. to make your poster i need your username for a few minutes, then it's gone.
+          the rest of this page is the detail, for the site and the api.
+        </p>
+        <p class="dev-meta"><span>last updated 11 december 2026</span></p>
+      </header>
+
+      <section class="dev-section" aria-labelledby="who-title">
+        <h2 id="who-title">who</h2>
+        <p>
+          make a wrapped is a one person open source project run by me, <a href="https://devmatei.com" target="_blank" rel="noopener noreferrer">matei</a>.
+          i decide what happens to the data here, so in gdpr terms i'm the controller.
+          for anything about your data, email <a href="mailto:legal@devmatei.com">legal@devmatei.com</a>
+          or message me on <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a>.
+        </p>
+      </section>
+
+      <section class="dev-section" aria-labelledby="what-title">
+        <h2 id="what-title">what i handle and for how long</h2>
+        <div class="dev-table-wrap">
+        <table class="dev-table dev-table--privacy">
+          <thead>
+            <tr><th scope="col">what</th><th scope="col">why</th><th scope="col">who else sees it</th><th scope="col">how long</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>your username and the time range you picked</td>
+              <td>to ask your music service for your stats</td>
+              <td>the service you picked: listenbrainz, last.fm, libre.fm, sonosphere, rocksky, maloja or koito</td>
+              <td>in memory for up to 5 minutes. never written to disk or to logs</td>
+            </tr>
+            <tr>
+              <td>your stats (top artists, songs, albums, minutes, genre)</td>
+              <td>to draw the poster</td>
+              <td>nobody</td>
+              <td>in memory for up to 5 minutes, the finished poster for 1 minute</td>
+            </tr>
+            <tr>
+              <td>artist and album names or ids</td>
+              <td>to find cover art</td>
+              <td>last.fm, musicbrainz, cover art archive, deezer</td>
+              <td>the artwork is cached up to 14 days, filed under the artist or album, not under you</td>
+            </tr>
+            <tr>
+              <td>an image you upload</td>
+              <td>to put it on your poster</td>
+              <td>nobody</td>
+              <td>on the site up to 1 hour, so the editor can use it. through the api only while it renders</td>
+            </tr>
+            <tr>
+              <td>badges</td>
+              <td>so a badge in your readme keeps working</td>
+              <td>whoever sees your badge</td>
+              <td>the value (top artist, song, genre or minutes) is cached up to 6 hours. a saved badge keeps those values under a random id for up to 60 days, without your username</td>
+            </tr>
+            <tr>
+              <td>templates you submit</td>
+              <td>to show them in the library</td>
+              <td>everyone, that's the point</td>
+              <td>until you or i remove them. the creator name and website you type in are shown with the template</td>
+            </tr>
+            <tr>
+              <td>your ip address</td>
+              <td>rate limits and keeping bots out</td>
+              <td>cloudflare, see below</td>
+              <td>in memory for a few minutes here. not logged</td>
+            </tr>
+            <tr>
+              <td>page views</td>
+              <td>to see which pages people use</td>
+              <td>nobody, it's self hosted <a href="https://umami.is" target="_blank" rel="noopener noreferrer">umami</a> on analytics.devmatei.com</td>
+              <td>umami doesn't set cookies or keep ip addresses. only on the site, not the api</td>
+            </tr>
+            <tr>
+              <td>the sponsor spot</td>
+              <td>some pages show one small sponsor, which helps pay for the servers</td>
+              <td>my own ad server, <a href="https://sponsor.devmatei.com/privacy" target="_blank" rel="noopener noreferrer">sponsor.devmatei.com</a></td>
+              <td>no cookies, no profile of you, it only counts views and clicks. not on the api</td>
+            </tr>
+            <tr>
+              <td>error logs</td>
+              <td>to fix things when they break</td>
+              <td>the servers below</td>
+              <td>usernames and keys are blanked before anything is written. the logs rotate on their own</td>
+            </tr>
+            <tr>
+              <td>usage counts</td>
+              <td>the public <a href="/stats">stats page</a></td>
+              <td>everyone</td>
+              <td>per day: how many posters, which service, template and app. nothing about who</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <p class="dev-note">
+          if you connect your own navidrome or jellyfin server, your browser talks to it directly. the address and your login stay in your browser and never reach my server.
+          for maloja and koito my server reads your public stats from the address you give, the same way as the services above.
+          the site keeps a few things in your browser's local storage (theme, last time range, editor drafts). that never leaves your device.
+        </p>
+      </section>
+
+      <section class="dev-section" aria-labelledby="where-title">
+        <h2 id="where-title">where it runs</h2>
+        <ul class="dev-deal">
+          <li><strong>my server.</strong> a machine i own and run at home.</li>
+          <li><strong>a second server.</strong> run by a friend of the project so the site stays up when mine is busy or down. same code, same rules, nothing extra kept. requests go to whichever one is free.</li>
+          <li><strong>cloudflare.</strong> sits in front of both and passes the traffic through. they also run the bot check on template uploads (turnstile). cloudflare is a us company, covered by the eu-us data privacy framework.</li>
+          <li><strong>discord.</strong> alerts for me go to a private discord channel: new template submissions (name and creator name) and errors, with usernames blanked.</li>
+          <li><strong>fonts.</strong> served from here, not from google.</li>
+        </ul>
+      </section>
+
+      <section class="dev-section" aria-labelledby="api-title">
+        <h2 id="api-title">apps using the api</h2>
+        <p>
+          when an app asks the <a href="/developers">api</a> for a poster, it sends me its user's username (or their stats).
+          i only use it to make that poster, under exactly the rules above, and i don't use it for anything else.
+          for that app's users i'm processing data on the app's behalf. if your app needs a data processing agreement, ask on discord and we'll sort one out.
+        </p>
+      </section>
+
+      <section class="dev-section" aria-labelledby="rights-title">
+        <h2 id="rights-title">your rights</h2>
+        <p>
+          the legal basis is that you asked for the poster (gdpr art. 6(1)(b)), and for logs, rate limits and the counts, my legitimate interest in keeping the site working (art. 6(1)(f)).
+          you can ask what i have about you, ask me to fix or delete it, or object. since nothing is kept under your username there's usually nothing to hand over,
+          but badges and templates can be deleted, just ask. you can also complain to the data protection authority where you live.
+        </p>
+        <p>if this page changes, the date at the top changes and it goes in the <a href="https://github.com/DevMatei/make-a-wrapped/releases" target="_blank" rel="noopener noreferrer">release notes</a>.</p>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>made by <a href="https://devmatei.com" target="_blank" rel="noopener noreferrer author">matei</a>, agpl on <a href="https://github.com/DevMatei/make-a-wrapped" target="_blank" rel="noopener noreferrer">github</a>, hang out on <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a> or <a href="https://ko-fi.com/F1F016B4WM" target="_blank" rel="noopener noreferrer">support it on ko-fi</a>. not affiliated with spotify, listenbrainz, last.fm, libre.fm or sonosphere.</p>
+    </footer>
+  </body>
+</html>
