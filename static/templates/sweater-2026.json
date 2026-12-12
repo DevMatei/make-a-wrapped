@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "slug": "sweater-2026",
+  "name": "Sweater (2026)",
+  "creator": {
+    "id": "official",
+    "name": "Make a Wrapped",
+    "website": "https://wrapped.devmatei.com"
+  },
+  "meta": {
+    "category": "dark",
+    "tags": [
+      "christmas",
+      "winter",
+      "knit",
+      "holiday",
+      "2026"
+    ],
+    "featured": true
+  },
+  "canvas": {
+    "width": 1080,
+    "height": 1920
+  },
+  "palette": {
+    "label": "#e3bd6c",
+    "value": "#f5ecd9"
+  },
+  "background": {
+    "type": "image",
+    "src": "/img/sweater_2026.jpg"
+  },
+  "artwork": {
+    "enabled": true,
+    "contain": false,
+    "x": 220,
+    "y": 182,
+    "size": 640,
+    "borderRadius": 16,
+    "frame": false,
+    "frameWidth": 0
+  },
+  "elements": [
+    {
+      "id": "artists-heading",
+      "kind": "text",
+      "text": "top artists",
+      "x": 110,
+      "y": 916,
+      "font": {
+        "family": "Geist",
+        "weight": 500,
+        "size": 30
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "tracks-heading",
+      "kind": "text",
+      "text": "top songs",
+      "x": 580,
+      "y": 916,
+      "font": {
+        "family": "Geist",
+        "weight": 500,
+        "size": 30
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "artists-list",
+      "kind": "list",
+      "slot": "artists",
+      "x": 110,
+      "y": 976,
+      "font": {
+        "family": "Geist",
+        "weight": 700,
+        "size": 40
+      },
+      "color": "value",
+      "lineHeight": 60,
+      "maxWidth": 440,
+      "minFontSize": 30,
+      "ellipsize": true,
+      "prefix": true,
+      "prefixSeparator": "  ",
+      "baseline": "top",
+      "align": "left",
+      "letterSpacing": -0.7
+    },
+    {
+      "id": "tracks-list",
+      "kind": "list",
+      "slot": "tracks",
+      "x": 580,
+      "y": 976,
+      "font": {
+        "family": "Geist",
+        "weight": 700,
+        "size": 40
+      },
+      "color": "value",
+      "lineHeight": 60,
+      "maxWidth": 400,
+      "minFontSize": 30,
+      "ellipsize": true,
+      "prefix": true,
+      "prefixSeparator": "  ",
+      "baseline": "top",
+      "align": "left",
+      "letterSpacing": -0.7
+    },
+    {
+      "id": "minutes-label",
+      "kind": "text",
+      "text": "minutes listened",
+      "x": 110,
+      "y": 1340,
+      "font": {
+        "family": "Geist",
+        "weight": 500,
+        "size": 30
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "genre-label",
+      "kind": "text",
+      "text": "top genre",
+      "x": 580,
+      "y": 1340,
+      "font": {
+        "family": "Geist",
+        "weight": 500,
+        "size": 30
+      },
+      "color": "label",
+      "baseline": "top",
+      "align": "left"
+    },
+    {
+      "id": "minutes-value",
+      "kind": "slot",
+      "slot": "minutes",
+      "x": 110,
+      "y": 1398,
+      "font": {
+        "family": "Geist",
+        "weight": 800,
+        "size": 58
+      },
+      "color": "value",
+      "maxWidth": 400,
+      "minFontSize": 40,
+      "ellipsize": true,
+      "prefix": false,
+      "baseline": "top",
+      "align": "left",
+      "letterSpacing": -3
+    },
+    {
+      "id": "genre-value",
+      "kind": "slot",
+      "slot": "genre",
+      "x": 580,
+      "y": 1398,
+      "font": {
+        "family": "Geist",
+        "weight": 800,
+        "size": 58
+      },
+      "color": "value",
+      "maxWidth": 400,
+      "minFontSize": 40,
+      "ellipsize": true,
+      "prefix": false,
+      "baseline": "top",
+      "align": "left",
+      "wrap": true,
+      "lineHeight": 70,
+      "letterSpacing": -3
+    }
+  ]
+}

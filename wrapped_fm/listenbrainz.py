@@ -197,7 +197,7 @@ def _fetch_stat_payload(
             if user_missing(username, service):
                 # let the 404 through so the site says "check the username / service"
                 raise
-            logger.warning("LB stats fetch failed for %s/%s: %s", username, stat_range, exc)
+            logger.warning("LB stats fetch failed for %s: %s", stat_range, exc)
             return {}
         last_payload = payload
         if payload.get(key):
@@ -292,7 +292,7 @@ def _fetch_activity(username: str, lb_range: str, service: str) -> Dict:
     except Exception as exc:
         if user_missing(username, service):
             raise
-        logger.debug("%s listening-activity %s failed for %s: %s", service, lb_range, username, exc)
+        logger.debug("%s listening-activity %s failed: %s", service, lb_range, exc)
         return {}
 
 
@@ -456,7 +456,7 @@ def _fetch_listens_page(username: str, max_ts: int, service: str = "listenbrainz
             return []
         data = response.json()
     except Exception as exc:
-        logger.debug("%s listens page fetch failed for %s: %s", service, username, exc)
+        logger.debug("%s listens page fetch failed: %s", service, exc)
         return []
     payload = data.get("payload") if isinstance(data, dict) else None
     if not isinstance(payload, dict):
@@ -528,7 +528,7 @@ def _aggregate_listens_uncached(username: str, range_obj: DateRange, service: st
                 break
             next_max_ts = next_ts
     except Exception as exc:
-        logger.warning("%s aggregation failed for %s: %s", service, username, exc)
+        logger.warning("%s aggregation failed: %s", service, exc)
         result.failed = True
 
     result.top_artists = _format_top_artists(artist_counter, MAX_TOP_RESULTS)

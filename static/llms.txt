@@ -1,0 +1,46 @@
+# make a wrapped
+
+> free api that renders wrapped style posters (top artists, tracks, albums, genre, minutes listened) as png or svg. send a username on listenbrainz, last.fm, libre.fm or sonosphere, or send your own stats. no api key, no account. run by one developer (matei) as an open source side project, agpl.
+
+base url: https://wrapped.devmatei.com/api/v1
+auth: none
+input: json (or multipart for a custom cover image)
+output: image/png or image/svg+xml on success, json on every error
+
+## docs
+
+- [openapi spec](https://wrapped.devmatei.com/api/v1/openapi.json): every endpoint and field. use only fields in here, unknown fields return 400
+- [docs](https://wrapped.devmatei.com/docs): full guide with examples, every field, errors and limits
+- [developers page](https://wrapped.devmatei.com/developers): try requests in the browser
+- [template library](https://wrapped.devmatei.com/marketplace): what the templates look like
+
+## client packages
+
+- javascript / typescript: `npm install make-a-wrapped`. works in node 18+, deno, bun and browsers
+- python: `pip install make-a-wrapped`. no dependencies
+- both send X-Wrapped-Client, wait out Retry-After, back off with jitter and raise errors with code, message and hint. use them instead of writing the http calls yourself
+
+## endpoints
+
+- POST /wrapped: render a poster. body has either `source` ({"type": "provider", "provider": "listenbrainz"|"lastfm"|"librefm"|"sonosphere", "username": "...", "range": {"preset": "this_year"}}) or `data` ({"artists": [...], "tracks": [...], "minutes": 123, "genre": "..."}), plus optional `template` (slug, default "black") and `format` ("png" or "svg"). 15 per minute per ip
+- GET /templates: list templates. params limit, sort (popular, newest, name), origin, category, featured, q, cursor. 120 per minute per ip
+- GET /templates/{slug}: one template with its full definition
+- GET /templates/{slug}/preview.png?size=sm|md|lg: preview image. use links.preview from the list, it has a cache version. 240 per minute per ip
+
+## doing it properly
+
+- send `X-Wrapped-Client: your-app-id` on every request
+- renders take a few seconds, show a loading state
+- errors look like {"error": {"code": "...", "message": "...", "hint": "...", "docs": "..."}}. show the message to the user. the hint says how to fix the request
+- 429 and 503 come with Retry-After. wait for it, then back off with jitter, a few retries at most. never retry in a tight loop
+- 502 usually means a wrong username or the music service is down
+- load templates from GET /templates, don't hardcode them. cache the list and send If-None-Match
+- one poster per user action. no prefetching or bulk rendering for many users
+- don't spread requests over extra ips or proxies to get around limits. need more? ask on discord: https://discord.gg/ucFGpJdznF
+- v1 doesn't get breaking changes. new fields can appear, ignore ones you don't know
+
+## optional
+
+- [source code](https://github.com/DevMatei/make-a-wrapped): self host it with docker compose
+- [usage stats](https://wrapped.devmatei.com/stats): public daily counts
+- [privacy](https://wrapped.devmatei.com/privacy): what happens to usernames and stats (kept in memory for minutes, never logged). data processing agreement on request

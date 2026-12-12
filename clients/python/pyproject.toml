@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "make-a-wrapped"
+version = "1.0.0"
+description = "client for the make a wrapped api: wrapped style posters from listenbrainz, last.fm, libre.fm, sonosphere or your own stats"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "DevMatei" }]
+keywords = ["wrapped", "listenbrainz", "lastfm", "librefm", "sonosphere", "music", "poster"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://wrapped.devmatei.com/docs"
+Source = "https://github.com/DevMatei/make-a-wrapped/tree/main/clients/python"
+Issues = "https://github.com/DevMatei/make-a-wrapped/issues"
+
+[tool.setuptools.package-data]
+make_a_wrapped = ["py.typed"]

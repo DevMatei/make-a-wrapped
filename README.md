@@ -39,7 +39,7 @@ there's a [discord](https://discord.gg/ucFGpJdznF) too, come say hi, post your w
 * **artist art that actually shows up:** tries last.fm first, then musicbrainz and wikidata. if all of that fails, upload your own and zoom/position it by hand
 * **templates:** built-in themes plus community ones from the [template library](https://wrapped.devmatei.com/marketplace), and a [visual editor](https://wrapped.devmatei.com/editor) to make your own without touching code (both **beta**)
 * **readme badges:** your top artist, track, genre or minutes as a live svg for your github profile
-* **an api:** render posters server side from your own app ([docs](./docs/API.md))
+* **an api:** render posters server side from your own app ([docs](https://wrapped.devmatei.com/docs)), with clients on [npm](./clients/js) and [pypi](./clients/python)
 * **self-hostable:** one docker compose file, rate limits so your box doesn't get nuked, and optional multi server failover
 * officially listed on the [listenbrainz enabled applications](https://wiki.musicbrainz.org/ListenBrainz_Enabled_Applications) page :D
 
@@ -69,7 +69,7 @@ put your top artist on your github profile or website. it's a live svg, cached s
 
 ## 🔌 developer api (beta)
 
-turn stats into a finished poster from your own app. no account, no api key, png or svg back:
+turn stats into a finished poster from your own app. no account, no api key, png or svg back. try it in the browser on the [developers page](https://wrapped.devmatei.com/developers), or grab the [openapi spec](https://wrapped.devmatei.com/api/v1/openapi.json):
 
 ```sh
 curl --fail-with-body https://wrapped.devmatei.com/api/v1/wrapped \

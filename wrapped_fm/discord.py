@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import requests
 
 from . import cluster
-from .config import DISCORD_MENTION, DISCORD_WEBHOOK_URL, NODE_ID, SITE_URL
+from .config import DISCORD_MENTION, DISCORD_WEBHOOK_URL, NODE_ID, SITE_URL, redact
 
 logger = logging.getLogger("wrapped_fm")
 
@@ -337,7 +337,7 @@ class ErrorHandler(logging.Handler):
             if record.exc_info and record.exc_info[1] is not None:
                 error = record.exc_info[1]
                 detail += f"\n`{error.__class__.__name__}: {_cut(error, 300)}`"
-            notify(f"error on {NODE_ID}", _cut(detail, 1500), color=RED, ping=True,
+            notify(f"error on {NODE_ID}", _cut(redact(detail), 1500), color=RED, ping=True,
                    fields=[("where", record.name, True)])
         except Exception:
             pass

@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>API docs | Make a Wrapped</title>
+    <meta name="description" content="Docs for the Make a Wrapped API: render wrapped posters from ListenBrainz, Last.fm, Libre.fm, Sonosphere or your own stats. No API key. JavaScript and Python clients.">
+    <meta name="robots" content="index, follow">
+    <meta name="author" content="DevMatei">
+    <link rel="canonical" href="https://wrapped.devmatei.com/docs">
+    <meta name="theme-color" content="#15121f">
+    <meta name="color-scheme" content="dark">
+    <script>try{var t=localStorage.getItem('wrapped-theme');document.documentElement.dataset.theme=/^(lavender|mint|sunset)$/.test(t)?t:'lavender'}catch(e){document.documentElement.dataset.theme='lavender'}</script>
+    <link rel="icon" type="image/svg+xml" href="favicon-lavender.svg">
+    <link rel="stylesheet" href="/fonts.css">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="js/site.js"></script>
+  </head>
+  <body>
+    <!-- built from docs/API.md by scripts/build_docs.py, edit that instead -->
+    <header class="topline">
+      <a href="/">make a wrapped</a> <span aria-hidden="true">/</span> <a href="/developers">developers</a> <span aria-hidden="true">/</span> <span aria-current="page">docs</span>
+    </header>
+    <div class="page docs-page">
+      <nav class="docs-nav" aria-label="on this page">
+        <p class="docs-nav__title">on this page</p>
+        <ul>
+          <li class="docs-nav__h2"><a href="#quick-start">quick start</a></li>
+          <li class="docs-nav__h2"><a href="#client-packages">client packages</a></li>
+          <li class="docs-nav__h3"><a href="#plain-fetch">plain fetch</a></li>
+          <li class="docs-nav__h2"><a href="#request-fields">request fields</a></li>
+          <li class="docs-nav__h2"><a href="#use-a-provider">use a provider</a></li>
+          <li class="docs-nav__h2"><a href="#custom-data">custom data</a></li>
+          <li class="docs-nav__h2"><a href="#artwork">artwork</a></li>
+          <li class="docs-nav__h2"><a href="#templates">templates</a></li>
+          <li class="docs-nav__h2"><a href="#template-catalog">template catalog</a></li>
+          <li class="docs-nav__h3"><a href="#list-templates">list templates</a></li>
+          <li class="docs-nav__h3"><a href="#paging">paging</a></li>
+          <li class="docs-nav__h3"><a href="#get-one-template">get one template</a></li>
+          <li class="docs-nav__h3"><a href="#preview-images">preview images</a></li>
+          <li class="docs-nav__h3"><a href="#embed-example">embed example</a></li>
+          <li class="docs-nav__h3"><a href="#caching">caching</a></li>
+          <li class="docs-nav__h2"><a href="#errors">errors</a></li>
+          <li class="docs-nav__h2"><a href="#limits">limits</a></li>
+          <li class="docs-nav__h2"><a href="#stats-and-privacy">stats and privacy</a></li>
+          <li class="docs-nav__h2"><a href="#running-it-locally">running it locally</a></li>
+        </ul>
+        <p class="docs-nav__links">
+          <a href="/developers">try it live</a>
+          <a href="/api/v1/openapi.json">openapi.json</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="https://github.com/DevMatei/make-a-wrapped/blob/main/docs/API.md" target="_blank" rel="noopener noreferrer">edit on github</a>
+        </p>
+      </nav>
+      <main class="docs-body">
+<h1 id="make-a-wrapped-api-v1">make a wrapped api v1</h1>
+<p>the api turns listening stats into a finished wrapped poster. send stats from a supported provider or your own json, get a png or svg back. your app doesn't have to render anything.</p>
+<div class="docs-table-wrap"><table class="docs-table">
+<tbody>
+<tr>
+<td><strong>endpoint</strong></td>
+<td><code>POST https://wrapped.devmatei.com/api/v1/wrapped</code></td>
+</tr>
+<tr>
+<td><strong>local</strong></td>
+<td><code>POST http://127.0.0.1:5000/api/v1/wrapped</code></td>
+</tr>
+<tr>
+<td><strong>auth</strong></td>
+<td>none, no account or api key</td>
+</tr>
+<tr>
+<td><strong>success</strong></td>
+<td>image bytes, <code>image/png</code> by default or <code>image/svg+xml</code></td>
+</tr>
+<tr>
+<td><strong>errors</strong></td>
+<td>always json, even when you asked for an image</td>
+</tr>
+<tr>
+<td><strong>clients</strong></td>
+<td><code>npm install make-a-wrapped</code>, <code>pip install make-a-wrapped</code></td>
+</tr>
+<tr>
+<td><strong>try it</strong></td>
+<td><a href="https://wrapped.devmatei.com/developers">wrapped.devmatei.com/developers</a></td>
+</tr>
+<tr>
+<td><strong>spec</strong></td>
+<td><a href="https://wrapped.devmatei.com/api/v1/openapi.json">openapi.json</a></td>
+</tr>
+<tr>
+<td><strong>stability</strong></td>
+<td>v1 won't get breaking changes. new fields can show up, so ignore ones you don't know</td>
+</tr>
+</tbody>
+</table></div>
+<p hidden=""><strong>contents:</strong> <a href="#quick-start">quick start</a> · <a href="#client-packages">client packages</a> · <a href="#request-fields">request fields</a> · <a href="#use-a-provider">providers</a> · <a href="#custom-data">custom data</a> · <a href="#artwork">artwork</a> · <a href="#templates">templates</a> · <a href="#template-catalog">template catalog</a> · <a href="#errors">errors</a> · <a href="#limits">limits</a> · <a href="#stats-and-privacy">stats and privacy</a> · <a href="#running-it-locally">running it locally</a></p>
+<h2 id="quick-start">quick start</h2>
+<p>render a poster from your own stats and save it as <code>wrapped.png</code>:</p>
+<pre><code class="language-sh">curl --fail-with-body https://wrapped.devmatei.com/api/v1/wrapped \
+  -H 'Content-Type: application/json' \
+  -d '{
+    &quot;template&quot;: &quot;black&quot;,
+    &quot;data&quot;: {
+      &quot;artists&quot;: [&quot;Artist One&quot;, &quot;Artist Two&quot;],
+      &quot;tracks&quot;: [&quot;Track One&quot;, &quot;Track Two&quot;],
+      &quot;minutes&quot;: 12345,
+      &quot;genre&quot;: &quot;Indie rock&quot;,
+      &quot;period&quot;: {&quot;label&quot;: &quot;2025&quot;}
+    },
+    &quot;format&quot;: &quot;png&quot;
+  }' \
+  --output wrapped.png
+</code></pre>
+<p>or straight from someone's listenbrainz:</p>
+<pre><code class="language-sh">curl --fail-with-body https://wrapped.devmatei.com/api/v1/wrapped \
+  -H 'Content-Type: application/json' \
+  -d '{&quot;source&quot;: {&quot;type&quot;: &quot;provider&quot;, &quot;provider&quot;: &quot;listenbrainz&quot;, &quot;username&quot;: &quot;YOUR_USERNAME&quot;}}' \
+  --output wrapped.png
+</code></pre>
+<p>send <code>X-Wrapped-Client: your-app-id</code> with every request so your app shows up by name on the <a href="https://wrapped.devmatei.com/stats">stats page</a>. it's only used for daily counts.</p>
+<h2 id="client-packages">client packages</h2>
+<p>official clients for javascript and python. no dependencies, and they handle <code>X-Wrapped-Client</code>, <code>Retry-After</code>, backoff and errors for you, so use them unless you have a reason not to.</p>
+<pre><code class="language-sh">npm install make-a-wrapped
+</code></pre>
+<pre><code class="language-js">import { MakeAWrapped, WrappedError } from &quot;make-a-wrapped&quot;;
+
+const wrapped = new MakeAWrapped({ client: &quot;my-app&quot; });
+
+try {
+  const poster = await wrapped.wrapped({ provider: &quot;lastfm&quot;, username: &quot;rj&quot;, range: &quot;this_year&quot; });
+  img.src = URL.createObjectURL(poster.blob());
+} catch (error) {
+  if (error instanceof WrappedError) showToUser(error.message);
+}
+</code></pre>
+<p>works in node 18+, deno, bun and browsers, with typescript types. <a href="https://github.com/DevMatei/make-a-wrapped/tree/main/clients/js">readme</a></p>
+<pre><code class="language-sh">pip install make-a-wrapped
+</code></pre>
+<pre><code class="language-python">from make_a_wrapped import MakeAWrapped, WrappedError
+
+wrapped = MakeAWrapped(&quot;my-app&quot;)
+poster = wrapped.wrapped(provider=&quot;lastfm&quot;, username=&quot;rj&quot;, range=&quot;this_year&quot;)
+poster.save(&quot;wrapped.png&quot;)
+</code></pre>
+<p>python 3.9+. <a href="https://github.com/DevMatei/make-a-wrapped/tree/main/clients/python">readme</a></p>
+<p>both take <code>baseUrl</code> / <code>base_url</code> if you run your own server, and both are MIT, so you can ship them in anything.</p>
+<h3 id="plain-fetch">plain fetch</h3>
+<p>without the package, check <code>response.ok</code> before treating the body as an image. on failure, read the json error:</p>
+<pre><code class="language-js">const response = await fetch(&quot;https://wrapped.devmatei.com/api/v1/wrapped&quot;, {
+  method: &quot;POST&quot;,
+  headers: { &quot;Content-Type&quot;: &quot;application/json&quot; },
+  body: JSON.stringify({
+    template: &quot;black&quot;,
+    data: {
+      artists: [&quot;Artist One&quot;, &quot;Artist Two&quot;],
+      tracks: [&quot;Track One&quot;],
+      minutes: 12345,
+      genre: &quot;Indie rock&quot;,
+      period: { label: &quot;2025&quot; }
+    },
+    format: &quot;png&quot;
+  })
+});
+
+if (!response.ok) {
+  const result = await response.json().catch(() =&gt; null);
+  const apiError = result?.error;
+  const message = apiError
+    ? `${apiError.code}: ${apiError.message}`
+    : `Request failed with HTTP ${response.status}`;
+  throw new Error(message);
+}
+
+const image = await response.blob();
+</code></pre>
+<h2 id="request-fields">request fields</h2>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>field</th>
+<th>type</th>
+<th>notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source</code></td>
+<td>object</td>
+<td>load stats from a provider. see <a href="#use-a-provider">use a provider</a></td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>object</td>
+<td>your own stats. see <a href="#custom-data">custom data</a></td>
+</tr>
+<tr>
+<td><code>template</code></td>
+<td>string</td>
+<td>template slug, defaults to <code>black</code></td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td>string</td>
+<td><code>png</code> (default) or <code>svg</code></td>
+</tr>
+<tr>
+<td><code>artwork</code></td>
+<td>object</td>
+<td>optional artwork lookup. see <a href="#artwork">artwork</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>send either <code>source</code> or <code>data</code>, not both. any other top level field returns <code>400</code>.</p>
+<h2 id="use-a-provider">use a provider</h2>
+<p>provider requests reuse the site's own listenbrainz, sonosphere, last.fm and libre.fm integrations. the server loads the stats, finds artwork, applies the template and sends back the file.</p>
+<pre><code class="language-sh">curl --fail-with-body https://wrapped.devmatei.com/api/v1/wrapped \
+  -H 'Content-Type: application/json' \
+  -d '{
+    &quot;template&quot;: &quot;pink&quot;,
+    &quot;source&quot;: {
+      &quot;type&quot;: &quot;provider&quot;,
+      &quot;provider&quot;: &quot;listenbrainz&quot;,
+      &quot;username&quot;: &quot;YOUR_LISTENBRAINZ_USERNAME&quot;,
+      &quot;range&quot;: {&quot;preset&quot;: &quot;this_year&quot;},
+      &quot;limit&quot;: 5
+    },
+    &quot;format&quot;: &quot;png&quot;
+  }' \
+  --output listenbrainz-wrapped.png
+</code></pre>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>field</th>
+<th>values</th>
+<th>default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td><code>provider</code></td>
+<td>required</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td><code>listenbrainz</code>, <code>sonosphere</code>, <code>lastfm</code>, <code>librefm</code></td>
+<td>required</td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td>the public username on that service</td>
+<td>required</td>
+</tr>
+<tr>
+<td><code>range.preset</code></td>
+<td><code>this_year</code>, <code>last_year</code>, <code>last_12_months</code>, <code>last_6_months</code>, <code>this_month</code>, <code>last_month</code>, <code>specific_month</code>, <code>specific_year</code>, <code>custom</code>, <code>all_time</code></td>
+<td><code>this_year</code></td>
+</tr>
+<tr>
+<td><code>range.month</code>, <code>range.year</code></td>
+<td>integers, <code>month</code> and <code>year</code> for <code>specific_month</code>, just <code>year</code> for <code>specific_year</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>range.start</code>, <code>range.end</code></td>
+<td><code>YYYY-MM-DD</code> strings for <code>custom</code>, both days included</td>
+<td></td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td>how many top artists, tracks and albums, <code>1</code> to <code>10</code></td>
+<td><code>5</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>navidrome stays browser only, because that integration keeps the server url and password on the user's device. apps that use navidrome can collect the stats themselves and send them as <a href="#custom-data">custom data</a>.</p>
+<h2 id="custom-data">custom data</h2>
+<p>pass the stats your app already has:</p>
+<pre><code class="language-json">{
+  &quot;template&quot;: &quot;black&quot;,
+  &quot;data&quot;: {
+    &quot;artists&quot;: [&quot;Artist One&quot;, &quot;Artist Two&quot;],
+    &quot;tracks&quot;: [&quot;Track One&quot;, &quot;Track Two&quot;],
+    &quot;minutes&quot;: 12345,
+    &quot;genre&quot;: &quot;Indie rock&quot;,
+    &quot;period&quot;: {&quot;label&quot;: &quot;2025&quot;}
+  },
+  &quot;format&quot;: &quot;png&quot;
+}
+</code></pre>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>field</th>
+<th>type</th>
+<th>notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>artists</code></td>
+<td>array of strings</td>
+<td>up to 10</td>
+</tr>
+<tr>
+<td><code>tracks</code></td>
+<td>array of strings</td>
+<td>up to 10</td>
+</tr>
+<tr>
+<td><code>albums</code></td>
+<td>array of strings</td>
+<td>optional, up to 10. only shows on templates with an albums list</td>
+</tr>
+<tr>
+<td><code>minutes</code></td>
+<td>integer or string</td>
+<td>a non-negative integer, or a display string like <code>&quot;12,345&quot;</code></td>
+</tr>
+<tr>
+<td><code>genre</code></td>
+<td>string</td>
+<td></td>
+</tr>
+<tr>
+<td><code>period.label</code></td>
+<td>string</td>
+<td>optional, shown on the poster</td>
+</tr>
+<tr>
+<td><code>artwork</code></td>
+<td>string</td>
+<td>optional png, jpeg or webp data url, at most 32 KiB decoded</td>
+</tr>
+</tbody>
+</table></div>
+<p>include at least one of <code>artists</code> or <code>tracks</code>. text values can be up to 120 characters. unknown fields in <code>data</code> return <code>400</code>.</p>
+<p>for a high-resolution custom cover, send the stats as the <code>payload</code> form field and the image as the <code>artwork</code> file in one multipart request:</p>
+<pre><code class="language-sh">curl --fail-with-body https://wrapped.devmatei.com/api/v1/wrapped \
+  -F 'payload={&quot;template&quot;:&quot;black&quot;,&quot;data&quot;:{&quot;artists&quot;:[&quot;Artist One&quot;]},&quot;format&quot;:&quot;png&quot;}' \
+  -F 'artwork=@cover.jpg;type=image/jpeg' \
+  --output wrapped.png
+</code></pre>
+<p>multipart artwork may be PNG, JPEG, or WebP, up to 10 MiB and 16 million pixels. The server decodes it in a network-disabled, read-only sandbox with a 512 MiB address-space limit. Only one image is sanitized at a time per host. It applies orientation, shrinks the image to at most 2048 pixels per side, and re-encodes it as WebP before rendering. Animated images are rejected. The raw upload is not saved as application data; the multipart temporary file is closed after it is read. <code>data.artwork</code> remains available for small data URLs. Don't include both forms of uploaded artwork in one request.</p>
+<h2 id="artwork">artwork</h2>
+<p>with provider stats, artwork comes from the same provider and username by default. the <code>artwork</code> object lets you change that:</p>
+<pre><code class="language-json">{
+  &quot;template&quot;: &quot;black&quot;,
+  &quot;source&quot;: {
+    &quot;type&quot;: &quot;provider&quot;,
+    &quot;provider&quot;: &quot;listenbrainz&quot;,
+    &quot;username&quot;: &quot;YOUR_LISTENBRAINZ_USERNAME&quot;
+  },
+  &quot;artwork&quot;: {
+    &quot;provider&quot;: &quot;lastfm&quot;,
+    &quot;source&quot;: &quot;release&quot;,
+    &quot;fit&quot;: &quot;cover&quot;
+  },
+  &quot;format&quot;: &quot;png&quot;
+}
+</code></pre>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>field</th>
+<th>values</th>
+<th>default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>provider</code></td>
+<td><code>listenbrainz</code>, <code>sonosphere</code>, <code>lastfm</code>, <code>librefm</code></td>
+<td>the stats provider</td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td>username on that service</td>
+<td>the stats username</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td><code>artist</code> (artist image) or <code>release</code> (album cover)</td>
+<td><code>artist</code></td>
+</tr>
+<tr>
+<td><code>fit</code></td>
+<td><code>cover</code> (crop to fill) or <code>contain</code> (show the whole image)</td>
+<td><code>cover</code></td>
+</tr>
+<tr>
+<td><code>range</code></td>
+<td>same shape as <code>source.range</code></td>
+<td>the stats range</td>
+</tr>
+<tr>
+<td><code>enabled</code></td>
+<td><code>false</code> skips artwork</td>
+<td><code>true</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>with custom data there's no provider to fall back on, so pass <code>provider</code> and <code>username</code> yourself. that way an app can send its own stats and still get a matching cover:</p>
+<pre><code class="language-json">{
+  &quot;data&quot;: {
+    &quot;artists&quot;: [&quot;Artist One&quot;],
+    &quot;tracks&quot;: [&quot;Track One&quot;],
+    &quot;minutes&quot;: 12345,
+    &quot;genre&quot;: &quot;Indie rock&quot;
+  },
+  &quot;artwork&quot;: {
+    &quot;provider&quot;: &quot;listenbrainz&quot;,
+    &quot;username&quot;: &quot;YOUR_LISTENBRAINZ_USERNAME&quot;,
+    &quot;source&quot;: &quot;artist&quot;
+  },
+  &quot;format&quot;: &quot;png&quot;
+}
+</code></pre>
+<p>artwork lookup is best effort. if the service has no image or is down, you still get the poster, just without artwork.</p>
+<h2 id="templates">templates</h2>
+<p><code>template</code> is the slug of an official or approved community template, <code>black</code> by default. find slugs with the <a href="#template-catalog">template catalog</a> or on the <a href="https://wrapped.devmatei.com/marketplace">template library</a>. the template's own canvas size is kept, within the render size <a href="#limits">limits</a>.</p>
+<h2 id="template-catalog">template catalog</h2>
+<p>the catalog endpoints let you show the template library on your own site: list templates, page through them and embed preview images. they're read-only <code>GET</code> requests with cors on, so they work straight from the browser.</p>
+<h3 id="list-templates">list templates</h3>
+<pre><code class="language-sh">curl 'https://wrapped.devmatei.com/api/v1/templates?limit=12&amp;sort=popular'
+</code></pre>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>param</th>
+<th>values</th>
+<th>default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>limit</code></td>
+<td><code>1</code> to <code>50</code></td>
+<td><code>20</code></td>
+</tr>
+<tr>
+<td><code>sort</code></td>
+<td><code>popular</code>, <code>newest</code>, <code>name</code></td>
+<td><code>popular</code></td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td><code>official</code>, <code>community</code></td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td><code>dark</code>, <code>light</code>, <code>minimal</code>, <code>vibrant</code>, <code>retro</code>, <code>abstract</code>, <code>bold</code>, <code>soft</code></td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>featured</code></td>
+<td><code>true</code>, <code>false</code></td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>q</code></td>
+<td>search text, up to 60 characters, matched against name, slug, tags and creator</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>cursor</code></td>
+<td><code>page.next_cursor</code> from the previous response</td>
+<td>first page</td>
+</tr>
+</tbody>
+</table></div>
+<p>unknown params return <code>400</code>, so a typo doesn't quietly give you the wrong list.</p>
+<pre><code class="language-json">{
+  &quot;templates&quot;: [
+    {
+      &quot;slug&quot;: &quot;black&quot;,
+      &quot;name&quot;: &quot;Midnight&quot;,
+      &quot;origin&quot;: &quot;official&quot;,
+      &quot;category&quot;: &quot;dark&quot;,
+      &quot;tags&quot;: [&quot;dark&quot;, &quot;classic&quot;],
+      &quot;featured&quot;: true,
+      &quot;uses&quot;: 260,
+      &quot;created_at&quot;: null,
+      &quot;creator&quot;: {&quot;id&quot;: &quot;official&quot;, &quot;name&quot;: &quot;Make a Wrapped&quot;, &quot;website&quot;: &quot;https://wrapped.devmatei.com&quot;},
+      &quot;canvas&quot;: {&quot;width&quot;: 1080, &quot;height&quot;: 1920},
+      &quot;version&quot;: &quot;506e50c0b6686ddb&quot;,
+      &quot;links&quot;: {
+        &quot;self&quot;: &quot;https://wrapped.devmatei.com/api/v1/templates/black&quot;,
+        &quot;preview&quot;: &quot;https://wrapped.devmatei.com/api/v1/templates/black/preview.png?v=506e50c0b6686ddb&quot;,
+        &quot;use&quot;: &quot;https://wrapped.devmatei.com/?template=black&quot;
+      }
+    }
+  ],
+  &quot;page&quot;: {&quot;limit&quot;: 12, &quot;count&quot;: 1, &quot;total&quot;: 9, &quot;has_more&quot;: true, &quot;next_cursor&quot;: &quot;eyJzIjoi...&quot;},
+  &quot;query&quot;: {&quot;sort&quot;: &quot;popular&quot;}
+}
+</code></pre>
+<p><code>links.use</code> opens the generator with that template already picked. <code>created_at</code> is <code>null</code> for official templates. <code>creator</code> can be <code>null</code>, and <code>creator.website</code> only shows up when it's an http(s) link.</p>
+<h3 id="paging">paging</h3>
+<p>pass <code>page.next_cursor</code> back as <code>cursor</code>, with the same filters and sort, to get the next page. when <code>has_more</code> is <code>false</code>, <code>next_cursor</code> is <code>null</code> and you have everything. a cursor only works with the query that made it. mix it with different filters and you get a <code>400</code>, so start again without one.</p>
+<p>cursors point at a spot in the sorted list, not a page number, so templates added or removed between requests won't make you skip or repeat anything. the exception is <code>sort=popular</code>: use counts change all the time, so a template can jump pages while you're paging. for a complete, stable sync use <code>sort=newest</code> or <code>sort=name</code>.</p>
+<h3 id="get-one-template">get one template</h3>
+<pre><code class="language-sh">curl https://wrapped.devmatei.com/api/v1/templates/black
+</code></pre>
+<p>returns the same fields as the list under <code>template</code>, plus <code>definition</code>: the full template json (canvas, background, artwork slot, elements) in case you want to draw it yourself. image backgrounds come back as absolute urls.</p>
+<h3 id="preview-images">preview images</h3>
+<pre><code class="language-html">&lt;img
+  src=&quot;https://wrapped.devmatei.com/api/v1/templates/black/preview.png?size=sm&amp;v=506e50c0b6686ddb&quot;
+  width=&quot;360&quot; height=&quot;640&quot; loading=&quot;lazy&quot; alt=&quot;Midnight template&quot;&gt;
+</code></pre>
+<p>previews are pngs of the template filled with sample stats and placeholder artwork. <code>size</code> is <code>sm</code> (360px wide), <code>md</code> (540px, the default) or <code>lg</code> (1080px). height follows the template's canvas ratio.</p>
+<p>use <code>links.preview</code> from the catalog and append <code>&amp;size=sm</code> (or <code>lg</code>) for another size. it already includes <code>v</code>, the template version. with a matching <code>v</code> the image is cached for a year, since editing a template changes the version and so the url. without <code>v</code> it's cached for five minutes.</p>
+<p>the first request renders the preview, after that it's served from disk. if the renderer is busy you get a <code>503</code> with <code>Retry-After</code>, so show a placeholder and retry later.</p>
+<h3 id="embed-example">embed example</h3>
+<pre><code class="language-js">async function loadTemplates(cursor) {
+  const url = new URL(&quot;https://wrapped.devmatei.com/api/v1/templates&quot;);
+  url.searchParams.set(&quot;limit&quot;, &quot;12&quot;);
+  url.searchParams.set(&quot;sort&quot;, &quot;newest&quot;);
+  if (cursor) url.searchParams.set(&quot;cursor&quot;, cursor);
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    const { error } = await response.json().catch(() =&gt; ({}));
+    throw new Error(error ? error.message : `HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+const grid = document.querySelector(&quot;#templates&quot;);
+let cursor = null;
+
+async function showMore() {
+  const { templates, page } = await loadTemplates(cursor);
+  for (const template of templates) {
+    const link = document.createElement(&quot;a&quot;);
+    link.href = template.links.use;
+    const img = document.createElement(&quot;img&quot;);
+    img.src = `${template.links.preview}&amp;size=sm`;
+    img.alt = template.name;
+    img.loading = &quot;lazy&quot;;
+    link.append(img, template.name);
+    grid.append(link);
+  }
+  cursor = page.next_cursor;
+  document.querySelector(&quot;#more&quot;).hidden = !page.has_more;
+}
+</code></pre>
+<h3 id="caching">caching</h3>
+<p>catalog responses have an <code>ETag</code> and <code>Cache-Control: public, max-age=60</code> (<code>max-age=300</code> for a single template). send <code>If-None-Match</code> with the last <code>ETag</code> and you get an empty <code>304</code> when nothing changed. the server builds the catalog in memory and rebuilds it every 30 seconds (<code>TEMPLATE_CATALOG_TTL</code>), so a freshly approved template can take that long to show up.</p>
+<h2 id="errors">errors</h2>
+<p>every api error has the same json shape, including bad input, unknown api paths, rate limits and renderer failures.</p>
+<pre><code class="language-json">{
+  &quot;error&quot;: {
+    &quot;code&quot;: &quot;not_found&quot;,
+    &quot;message&quot;: &quot;Template not found.&quot;,
+    &quot;hint&quot;: &quot;list the real slugs with GET /api/v1/templates. \&quot;black\&quot; always exists.&quot;,
+    &quot;docs&quot;: &quot;https://wrapped.devmatei.com/developers&quot;
+  }
+}
+</code></pre>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>field</th>
+<th>what it's for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code</code></td>
+<td>machine readable, branch on this</td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>what went wrong, safe to show your users</td>
+</tr>
+<tr>
+<td><code>hint</code></td>
+<td>how to fix the request. written for you (or your coding assistant), not for users</td>
+</tr>
+<tr>
+<td><code>docs</code></td>
+<td>where to read more</td>
+</tr>
+</tbody>
+</table></div>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>status</th>
+<th>meaning</th>
+<th>what to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>304</code></td>
+<td>catalog or preview unchanged since your <code>If-None-Match</code></td>
+<td>reuse your cached copy</td>
+</tr>
+<tr>
+<td><code>400</code></td>
+<td>invalid input or unsupported field</td>
+<td>check the field names and values</td>
+</tr>
+<tr>
+<td><code>404</code></td>
+<td>unknown template or api path</td>
+<td>check the slug or url</td>
+</tr>
+<tr>
+<td><code>413</code></td>
+<td>request body or generated image too big</td>
+<td>send less, or try another template</td>
+</tr>
+<tr>
+<td><code>415</code></td>
+<td>request isn't json</td>
+<td>send <code>Content-Type: application/json</code></td>
+</tr>
+<tr>
+<td><code>422</code></td>
+<td>template assets or canvas can't be rendered</td>
+<td>pick another template</td>
+</tr>
+<tr>
+<td><code>429</code></td>
+<td>rate limited, or the artwork queue is busy</td>
+<td>wait for <code>Retry-After</code> if present, then back off</td>
+</tr>
+<tr>
+<td><code>500</code></td>
+<td>unexpected failure</td>
+<td>retry later. internal details are kept out of the response</td>
+</tr>
+<tr>
+<td><code>502</code></td>
+<td>the provider didn't return usable stats</td>
+<td>check the username and try again later</td>
+</tr>
+<tr>
+<td><code>503</code></td>
+<td>render queue full, render timed out or renderer unavailable</td>
+<td>wait for <code>Retry-After</code> and back off</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>Retry-After</code> is sent for rate limits and temporary render capacity errors. please don't retry in a tight loop.</p>
+<h2 id="limits">limits</h2>
+<p>no api key needed. limits are per client ip:</p>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>what</th>
+<th>limit</th>
+<th>env var</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST /api/v1/wrapped</code></td>
+<td>15 per minute</td>
+<td><code>APP_IMAGE_RATE_LIMIT</code></td>
+</tr>
+<tr>
+<td>catalog requests</td>
+<td>120 per minute</td>
+<td><code>APP_CATALOG_RATE_LIMIT</code></td>
+</tr>
+<tr>
+<td>preview images</td>
+<td>240 per minute</td>
+<td><code>APP_PREVIEW_RATE_LIMIT</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>previews get a higher limit because one page of thumbnails is a lot of requests.</p>
+<div class="docs-table-wrap"><table class="docs-table">
+<thead>
+<tr>
+<th>size limit</th>
+<th>value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>json request body</td>
+<td>64 KiB</td>
+</tr>
+<tr>
+<td>multipart request body</td>
+<td>12 MiB</td>
+</tr>
+<tr>
+<td>multipart <code>artwork</code> file</td>
+<td>10 MiB</td>
+</tr>
+<tr>
+<td><code>data.artwork</code></td>
+<td>32 KiB decoded</td>
+</tr>
+<tr>
+<td>text values</td>
+<td>120 characters</td>
+</tr>
+<tr>
+<td>template canvas</td>
+<td>2.5 million pixels</td>
+</tr>
+<tr>
+<td>source images</td>
+<td>16 million pixels</td>
+</tr>
+<tr>
+<td>generated file</td>
+<td>12 MiB</td>
+</tr>
+</tbody>
+</table></div>
+<p>rendering eats cpu and memory, so the server caps concurrent renders and keeps a bounded wait queue. the docker compose setup runs two gunicorn workers with sixteen threads each, two active renders per worker, and redis backed rate limits shared between workers. requests that can't be served in time get a <code>503</code> with <code>Retry-After</code>, so retry with exponential backoff and some jitter.</p>
+<h2 id="stats-and-privacy">stats and privacy</h2>
+<p><a href="https://wrapped.devmatei.com/stats">/stats</a> shows daily counts: posters made, which service, template and app. that's all that's kept. usernames, listening data, artwork and request bodies are never stored or logged. the full detail, and how to get a data processing agreement for your app, is on the <a href="https://wrapped.devmatei.com/privacy">privacy page</a>.</p>
+<h2 id="running-it-locally">running it locally</h2>
+<p>the api renderer needs node 20+ and npm on top of the python setup. install the node dependencies, then start flask:</p>
+<pre><code class="language-sh">npm ci
+./.venv/bin/python wrapped-fm.py
+</code></pre>
+<p>the local endpoint is <code>http://127.0.0.1:5000/api/v1/wrapped</code>. or run the docker compose setup, which serves the app on port <code>8000</code>:</p>
+<pre><code class="language-sh">docker compose up --build
+</code></pre>
+<p>rendered previews are cached in <code>data/template-previews</code> (<code>TEMPLATE_PREVIEW_DIR</code>).</p>
+
+      </main>
+    </div>
+    <footer class="site-footer">
+      <p>made by <a href="https://devmatei.com" target="_blank" rel="noopener noreferrer author">matei</a>, agpl on <a href="https://github.com/DevMatei/make-a-wrapped" target="_blank" rel="noopener noreferrer">github</a>, questions on <a href="https://discord.gg/ucFGpJdznF" target="_blank" rel="noopener noreferrer">discord</a>. <a href="/privacy">privacy</a>.</p>
+    </footer>
+  </body>
+</html>

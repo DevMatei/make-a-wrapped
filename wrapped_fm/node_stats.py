@@ -152,8 +152,8 @@ def record_request(path: str, status: int, seconds: float, endpoint: Optional[st
 
 def record_upstream(url: str, status: Optional[int], seconds: float) -> None:
     host = urlsplit(url).hostname or "?"
-    _request_upstream(host, seconds, status is None or status >= 500)
     with _lock:
+        _request_upstream(host, seconds, status is None or status >= 500)
         entry = _bucket()["upstream"].setdefault(host, {"calls": 0, "errors": 0, "limited": 0, "ms": 0.0})
         entry["calls"] += 1
         entry["ms"] += seconds * 1000

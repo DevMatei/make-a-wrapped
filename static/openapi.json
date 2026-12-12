@@ -1,0 +1,818 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "make a wrapped api",
+    "version": "1.0.0",
+    "summary": "turn listening stats into a finished wrapped poster",
+    "description": "free, no account, no api key. send stats or a username on listenbrainz, sonosphere, last.fm or libre.fm and get a png or svg poster back. limits are per ip. v1 won't get breaking changes. full guide: https://github.com/DevMatei/make-a-wrapped/blob/main/docs/API.md",
+    "license": {
+      "name": "AGPL-3.0",
+      "url": "https://github.com/DevMatei/make-a-wrapped/blob/main/LICENSE"
+    },
+    "contact": {
+      "name": "make a wrapped on discord",
+      "url": "https://discord.gg/ucFGpJdznF"
+    }
+  },
+  "externalDocs": {
+    "description": "api guide",
+    "url": "https://github.com/DevMatei/make-a-wrapped/blob/main/docs/API.md"
+  },
+  "servers": [
+    {
+      "url": "https://wrapped.devmatei.com/api/v1"
+    }
+  ],
+  "tags": [
+    {
+      "name": "posters",
+      "description": "render a wrapped poster"
+    },
+    {
+      "name": "templates",
+      "description": "read only template catalog with preview images"
+    }
+  ],
+  "paths": {
+    "/wrapped": {
+      "post": {
+        "tags": [
+          "posters"
+        ],
+        "operationId": "createWrapped",
+        "summary": "render a poster",
+        "description": "send either `source` (a provider and username) or `data` (your own stats). 15 requests per minute per ip.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Client"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WrappedRequest"
+              },
+              "examples": {
+                "provider": {
+                  "summary": "from a listenbrainz account",
+                  "value": {
+                    "template": "black",
+                    "source": {
+                      "type": "provider",
+                      "provider": "listenbrainz",
+                      "username": "YOUR_USERNAME",
+                      "range": {
+                        "preset": "this_year"
+                      },
+                      "limit": 5
+                    },
+                    "format": "png"
+                  }
+                },
+                "custom": {
+                  "summary": "your own stats",
+                  "value": {
+                    "template": "black",
+                    "data": {
+                      "artists": [
+                        "Artist One",
+                        "Artist Two"
+                      ],
+                      "tracks": [
+                        "Track One",
+                        "Track Two"
+                      ],
+                      "minutes": 12345,
+                      "genre": "Indie rock",
+                      "period": {
+                        "label": "2026"
+                      }
+                    },
+                    "format": "png"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "payload"
+                ],
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "description": "the json request as a string, with `data` (custom stats only)"
+                  },
+                  "artwork": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "png, jpeg or webp cover, up to 10 MiB and 16 million pixels"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the poster",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/templates": {
+      "get": {
+        "tags": [
+          "templates"
+        ],
+        "operationId": "listTemplates",
+        "summary": "list templates",
+        "description": "cors is on, so this works straight from a browser. 120 requests per minute per ip.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "popular",
+                "newest",
+                "name"
+              ],
+              "default": "popular"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "official",
+                "community"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dark",
+                "light",
+                "minimal",
+                "vibrant",
+                "retro",
+                "abstract",
+                "bold",
+                "soft"
+              ]
+            }
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "search name, slug, tags and creator",
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`page.next_cursor` from the previous response, with the same filters",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "a page of templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateList"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "unchanged since your `If-None-Match`"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/templates/{slug}": {
+      "get": {
+        "tags": [
+          "templates"
+        ],
+        "operationId": "getTemplate",
+        "summary": "get one template",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the template, plus its full definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "template": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Template"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "definition": {
+                              "type": "object",
+                              "description": "the full template json: canvas, background, artwork slot and elements"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "unchanged since your `If-None-Match`"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/templates/{slug}/preview.png": {
+      "get": {
+        "tags": [
+          "templates"
+        ],
+        "operationId": "getTemplatePreview",
+        "summary": "preview image",
+        "description": "the template filled with sample stats. use `links.preview` from the catalog, it already has `v`. 240 requests per minute per ip.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sm",
+                "md",
+                "lg"
+              ],
+              "default": "md"
+            },
+            "description": "360, 540 or 1080 pixels wide"
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "template version, makes the image cacheable for a year"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the preview",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Client": {
+        "name": "X-Wrapped-Client",
+        "in": "header",
+        "required": false,
+        "description": "your app's id, only used in daily aggregate counts. ask on discord to be listed by name on the stats page",
+        "schema": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "Slug": {
+        "name": "slug",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "maxLength": 48
+        }
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "something was wrong with the request, `error.message` says what",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Busy": {
+        "description": "rate limited or the renderer is busy. wait for `Retry-After` and back off",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            },
+            "description": "seconds to wait"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "WrappedRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "template": {
+            "type": "string",
+            "maxLength": 48,
+            "default": "black",
+            "description": "template slug, see /templates"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "svg"
+            ],
+            "default": "png"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProviderSource"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CustomData"
+          },
+          "artwork": {
+            "$ref": "#/components/schemas/Artwork"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "source"
+            ]
+          },
+          {
+            "required": [
+              "data"
+            ]
+          }
+        ]
+      },
+      "ProviderSource": {
+        "type": "object",
+        "required": [
+          "type",
+          "provider",
+          "username"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "provider"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "username": {
+            "type": "string",
+            "description": "the public username on that service"
+          },
+          "range": {
+            "$ref": "#/components/schemas/Range"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 5,
+            "description": "how many top artists, tracks and albums"
+          }
+        }
+      },
+      "Provider": {
+        "type": "string",
+        "enum": [
+          "listenbrainz",
+          "sonosphere",
+          "lastfm",
+          "librefm"
+        ]
+      },
+      "Range": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "this_year",
+              "last_year",
+              "last_12_months",
+              "last_6_months",
+              "this_month",
+              "last_month",
+              "specific_month",
+              "specific_year",
+              "custom",
+              "all_time"
+            ],
+            "default": "this_year"
+          },
+          "month": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "description": "for specific_month"
+          },
+          "year": {
+            "type": "integer",
+            "description": "for specific_month and specific_year"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "description": "for custom, included"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "description": "for custom, included"
+          }
+        }
+      },
+      "CustomData": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "include at least one of artists or tracks. text values can be up to 120 characters",
+        "properties": {
+          "artists": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "maxItems": 10
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "maxItems": 10
+          },
+          "albums": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "maxItems": 10
+          },
+          "minutes": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "maxLength": 120
+              }
+            ]
+          },
+          "genre": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "period": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 120
+              }
+            }
+          },
+          "artwork": {
+            "type": "string",
+            "description": "png, jpeg or webp data url, at most 32 KiB decoded"
+          }
+        }
+      },
+      "Artwork": {
+        "type": "object",
+        "description": "where the cover comes from. with provider stats it defaults to the same provider and username",
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "username": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "artist",
+              "release"
+            ],
+            "default": "artist"
+          },
+          "fit": {
+            "type": "string",
+            "enum": [
+              "cover",
+              "contain"
+            ],
+            "default": "cover"
+          },
+          "range": {
+            "$ref": "#/components/schemas/Range"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "Template": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "official",
+              "community"
+            ]
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "uses": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "creator": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "website": {
+                "type": "string"
+              }
+            }
+          },
+          "canvas": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              }
+            }
+          },
+          "version": {
+            "type": "string"
+          },
+          "links": {
+            "type": "object",
+            "properties": {
+              "self": {
+                "type": "string",
+                "format": "uri"
+              },
+              "preview": {
+                "type": "string",
+                "format": "uri"
+              },
+              "use": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        }
+      },
+      "TemplateList": {
+        "type": "object",
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Template"
+            }
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "has_more": {
+                "type": "boolean"
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "query": {
+            "type": "object"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "machine readable, e.g. bad_request, not_found, too_many_requests, bad_gateway, service_unavailable"
+              },
+              "message": {
+                "type": "string",
+                "description": "what went wrong, safe to show to users"
+              },
+              "hint": {
+                "type": "string",
+                "description": "how to fix it. written for the developer, or the coding assistant, not the end user"
+              },
+              "docs": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        },
+        "example": {
+          "error": {
+            "code": "not_found",
+            "message": "Template not found.",
+            "hint": "list the real slugs with GET /api/v1/templates. \"black\" always exists.",
+            "docs": "https://wrapped.devmatei.com/developers"
+          }
+        }
+      }
+    }
+  }
+}

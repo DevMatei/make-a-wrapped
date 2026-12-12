@@ -345,6 +345,12 @@ def _cached_art(key: tuple, download: Callable[[], Optional[Tuple[str, bytes]]])
     return art
 
 
+# last.fm turns these names into a different artist, or knows nothing under their mbid
+LASTFM_ARTIST_ALIASES = {
+    "ye": "Kanye West",
+}
+
+
 def _download_artist_image(artist_mbid: str) -> Optional[Tuple[str, bytes]]:
     return _cached_art(("mb", artist_mbid), lambda: _download_artist_image_uncached(artist_mbid))
 
@@ -481,6 +487,10 @@ def _download_lastfm_artist_image_uncached(artist_name: str, artist_mbid: Option
     provider = _resolve_provider(service)
     if not provider.api_key or not artist_name:
         return None
+
+    alias = LASTFM_ARTIST_ALIASES.get(artist_name.strip().casefold())
+    if alias:
+        artist_name, artist_mbid = alias, None
 
     # last.fm's artist.getinfo only returns the placeholder star these days, so go
     # straight to the artist's top album cover

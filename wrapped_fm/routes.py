@@ -175,7 +175,7 @@ def _safe_lb_artists(username: str, number: int, range_obj, service: str = "list
     except Exception as exc:
         if user_missing(username, service):
             raise
-        logger.warning("LB artists failed for %s: %s", username, exc)
+        logger.warning("LB artists failed: %s", exc)
         return [], True
 
 
@@ -185,7 +185,7 @@ def _safe_lb_tracks(username: str, number: int, range_obj, service: str = "liste
     except Exception as exc:
         if user_missing(username, service):
             raise
-        logger.warning("LB tracks failed for %s: %s", username, exc)
+        logger.warning("LB tracks failed: %s", exc)
         return [], True
 
 
@@ -195,7 +195,7 @@ def _safe_lb_releases(username: str, number: int, range_obj, service: str = "lis
     except Exception as exc:
         if user_missing(username, service):
             raise
-        logger.warning("LB releases failed for %s: %s", username, exc)
+        logger.warning("LB releases failed: %s", exc)
         return [], True
 
 
@@ -205,7 +205,7 @@ def _safe_lb_minutes(username: str, range_obj, service: str = "listenbrainz"):
     except Exception as exc:
         if user_missing(username, service):
             raise
-        logger.warning("LB minutes failed for %s: %s", username, exc)
+        logger.warning("LB minutes failed: %s", exc)
         return "0", True
 
 
@@ -215,7 +215,7 @@ def _safe_lb_genre(username: str, range_obj, service: str = "listenbrainz"):
     except Exception as exc:
         if user_missing(username, service):
             raise
-        logger.warning("LB genre failed for %s: %s", username, exc)
+        logger.warning("LB genre failed: %s", exc)
         return "No genre", True
 
 
@@ -223,7 +223,7 @@ def _safe_lastfm_artists(username: str, number: int, range_obj, service: str = "
     try:
         return get_lastfm_top_artists(username, number, range_obj=range_obj, service=service), False
     except Exception as exc:
-        logger.warning("music service artists failed for %s: %s", username, exc)
+        logger.warning("music service artists failed: %s", exc)
         return [], True
 
 
@@ -231,7 +231,7 @@ def _safe_lastfm_tracks(username: str, number: int, range_obj, service: str = "l
     try:
         return get_lastfm_top_tracks(username, number, range_obj=range_obj, service=service), False
     except Exception as exc:
-        logger.warning("music service tracks failed for %s: %s", username, exc)
+        logger.warning("music service tracks failed: %s", exc)
         return [], True
 
 
@@ -239,7 +239,7 @@ def _safe_lastfm_albums(username: str, number: int, range_obj, service: str = "l
     try:
         return get_lastfm_top_albums(username, number, range_obj=range_obj, service=service), False
     except Exception as exc:
-        logger.warning("music service albums failed for %s: %s", username, exc)
+        logger.warning("music service albums failed: %s", exc)
         return [], True
 
 
@@ -247,7 +247,7 @@ def _safe_lastfm_minutes(username: str, range_obj, service: str = "lastfm"):
     try:
         return estimate_lastfm_listen_minutes(username, range_obj=range_obj, service=service), False
     except Exception as exc:
-        logger.warning("music service minutes failed for %s: %s", username, exc)
+        logger.warning("music service minutes failed: %s", exc)
         return "0", True
 
 
@@ -255,7 +255,7 @@ def _safe_lastfm_genre(username: str, range_obj, service: str = "lastfm"):
     try:
         return get_lastfm_top_genre(username, range_obj=range_obj, service=service), False
     except Exception as exc:
-        logger.warning("music service genre failed for %s: %s", username, exc)
+        logger.warning("music service genre failed: %s", exc)
         return "No genre", True
 
 
@@ -280,6 +280,21 @@ def templates_page() -> Response:
 @bp.route("/stats")
 def stats_page() -> Response:
     return current_app.send_static_file("stats.html")
+
+
+@bp.route("/developers")
+def developers_page() -> Response:
+    return current_app.send_static_file("developers.html")
+
+
+@bp.route("/docs")
+def docs_page() -> Response:
+    return current_app.send_static_file("docs.html")
+
+
+@bp.route("/privacy")
+def privacy_page() -> Response:
+    return current_app.send_static_file("privacy.html")
 
 
 @bp.route("/marketplace")

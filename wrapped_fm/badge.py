@@ -119,7 +119,7 @@ def get_badge_value(service: str, username: str, badge_type: str, range_obj: Dat
         try:
             return _truncate(_fetch_value(service, username, badge_type, range_obj))
         except Exception as exc:
-            logger.warning("Badge value failed for %s/%s: %s", service, username, exc)
+            logger.warning("Badge value failed for %s: %s", service, exc)
             return "unavailable"
 
     value = _badge_cache.get_or_compute(key, compute)

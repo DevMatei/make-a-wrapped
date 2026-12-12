@@ -514,7 +514,7 @@ def _fetch_recent_page(username: str, start_ts: int, end_ts: int, page: int, ser
             return [], {}
         data = response.json()
     except Exception as exc:
-        logger.debug("recenttracks page %s failed for %s: %s", page, username, exc)
+        logger.debug("recenttracks page %s failed: %s", page, exc)
         return [], {}
     if not isinstance(data, dict):
         return [], {}
@@ -590,10 +590,10 @@ def _aggregate_weekly_charts(username: str, range_obj: DateRange) -> Optional[_A
     except HTTPException as exc:
         if exc.code == 404:
             raise
-        logger.warning("weekly charts failed for %s, falling back to recent tracks: %s", username, exc)
+        logger.warning("weekly charts failed, falling back to recent tracks: %s", exc)
         return None
     except Exception as exc:
-        logger.warning("weekly charts failed for %s, falling back to recent tracks: %s", username, exc)
+        logger.warning("weekly charts failed, falling back to recent tracks: %s", exc)
         return None
 
     result = _AggregatedRecent()
@@ -697,7 +697,7 @@ def _aggregate_recent_uncached(username: str, range_obj: DateRange, service: Opt
         if attr_total > result.total_listen_count:
             result.total_listen_count = attr_total
     except Exception as exc:
-        logger.warning("recenttracks aggregation failed for %s: %s", username, exc)
+        logger.warning("recenttracks aggregation failed: %s", exc)
         result.failed = True
 
     result.top_artists = [
