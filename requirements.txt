@@ -4,5 +4,5 @@ Flask-Limiter>=3.5
 redis>=5,<7
 python-dotenv>=1.2.2
 Pillow>=13.0,<14
-gunicorn>=23.0.0
+gunicorn>=27.0.1
 rich>=14.2.0
