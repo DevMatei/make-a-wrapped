@@ -5,4 +5,4 @@ redis>=5,<7
 python-dotenv>=1.2.2
 Pillow>=13.0,<14
 gunicorn>=23.0.0
-rich>=14.2.0
+rich>=15.0.0
