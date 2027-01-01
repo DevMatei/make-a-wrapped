@@ -169,6 +169,16 @@ def _default_range() -> DateRange:
         return resolve_preset(PRESET_THIS_YEAR)
 
 
+# right after new year (or a new month) lb still serves the old period under the new name,
+# so last year's stats can be sitting under "this_year"
+_ROLLOVER_RANGES = {"year": "this_year", "month": "this_month"}
+
+
+def _covers_period(payload: Dict, resolved: DateRange) -> bool:
+    start = payload.get("from_ts")
+    return not isinstance(start, int) or abs(start - resolved.start_ts) < _DAY
+
+
 def _fetch_stat_payload(
     username: str,
     endpoint: str,
@@ -177,6 +187,7 @@ def _fetch_stat_payload(
     range_obj: Optional[DateRange] = None,
     count: Optional[int] = None,
     service: str = "listenbrainz",
+    allow_stale: bool = False,
 ) -> Dict:
     resolved = range_obj or _default_range()
     if not resolved.lb_range:
@@ -185,6 +196,7 @@ def _fetch_stat_payload(
     ranges = [resolved.lb_range]
     if resolved.lb_range != "all_time":
         ranges.append("all_time")
+    check_period = not allow_stale and resolved.lb_range != "all_time"
 
     last_payload: Dict = {}
     for stat_range in ranges:
@@ -199,10 +211,28 @@ def _fetch_stat_payload(
                 raise
             logger.warning("LB stats fetch failed for %s: %s", stat_range, exc)
             return {}
+        if check_period and stat_range != "all_time" and not _covers_period(payload, resolved):
+            payload = _replace_stale_payload(username, endpoint, resolved, params, count=count, service=service)
         last_payload = payload
         if payload.get(key):
             return payload
     return last_payload
+
+
+def _replace_stale_payload(
+    username: str, endpoint: str, resolved: DateRange, params: Dict[str, str], *, count: Optional[int], service: str
+) -> Dict:
+    rollover = _ROLLOVER_RANGES.get(resolved.lb_range)
+    if rollover:
+        try:
+            payload = fetch_listenbrainz(
+                f"/stats/user/{username}/{endpoint}", {**params, "range": rollover}, service=service
+            )
+            if isinstance(payload.get("from_ts"), int) and _covers_period(payload, resolved):
+                return payload
+        except Exception as exc:
+            logger.warning("LB stats fetch failed for %s: %s", rollover, exc)
+    return _aggregate_payload_for_range(username, endpoint, resolved, count=count, service=service)
 
 
 def get_top_artists_payload(
@@ -232,7 +262,10 @@ def format_ranked_lines(items) -> str:
 
 def calculate_average_track_minutes(username: str, service: str = "listenbrainz") -> Optional[float]:
     sample_limit = max(1, min(AVERAGE_TRACK_SAMPLE_LIMIT, 20))
-    recordings = get_top_tracks_payload(username, sample_limit, service=service)
+    # only an average length, so an older period is fine here
+    recordings = _fetch_stat_payload(
+        username, "recordings", "recordings", count=sample_limit, service=service, allow_stale=True
+    ).get("recordings", [])
 
     unique_mbids: List[str] = []
     for recording in recordings:

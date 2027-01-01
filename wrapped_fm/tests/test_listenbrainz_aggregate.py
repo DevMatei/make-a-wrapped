@@ -95,10 +95,6 @@ class ListenBrainzAggregationTests(unittest.TestCase):
         ])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 DAY = 86400
 YEAR_START = int(_dt.datetime(2026, 1, 1, tzinfo=_dt.timezone.utc).timestamp())
 YEAR_END = int(_dt.datetime(2027, 1, 1, tzinfo=_dt.timezone.utc).timestamp())
@@ -150,3 +146,40 @@ class ListeningActivityCoverageTests(unittest.TestCase):
         items = [{"from_ts": YEAR_START + i * 2 * DAY, "to_ts": YEAR_START + i * 2 * DAY + DAY - 1, "listen_count": 1} for i in range(150)]
         total, windows = self.count({"this_year": {"to_ts": NOW, "listening_activity": items}})
         self.assertEqual(len(windows), listenbrainz._MAX_GAPS)
+
+
+class NewYearRolloverTests(unittest.TestCase):
+    LAST_YEAR_START = int(_dt.datetime(2025, 1, 1, tzinfo=_dt.timezone.utc).timestamp())
+
+    def artists(self, preset, payloads):
+        resolved = date_range.resolve_preset(preset, reference=_dt.datetime(2027, 1, 1, 16, tzinfo=_dt.timezone.utc))
+
+        def fetch(path, params=None, **kwargs):
+            return payloads[params["range"]]
+
+        walked = {"artists": [{"artist_name": "Walked"}]}
+        with patch.object(listenbrainz, "fetch_listenbrainz", side_effect=fetch), \
+                patch.object(listenbrainz, "_aggregate_payload_for_range", return_value=walked) as walk:
+            items = listenbrainz.get_top_artists_payload("user", 5, range_obj=resolved)
+        return items[0]["artist_name"], walk.called
+
+    def payload(self, name, start):
+        return {"artists": [{"artist_name": name}], "from_ts": start}
+
+    def test_this_year_counts_listens_when_lb_still_serves_the_old_year(self):
+        payloads = {"this_year": self.payload("Old", YEAR_START)}
+        self.assertEqual(self.artists("this_year", payloads), ("Walked", True))
+
+    def test_last_year_is_read_from_this_year_until_lb_rolls_over(self):
+        payloads = {"year": self.payload("Older", self.LAST_YEAR_START), "this_year": self.payload("Right", YEAR_START)}
+        self.assertEqual(self.artists("last_year", payloads), ("Right", False))
+
+    def test_up_to_date_stats_are_used_as_they_are(self):
+        self.assertEqual(self.artists("this_year", {"this_year": self.payload("Fresh", YEAR_END)}), ("Fresh", False))
+
+    def test_stats_without_a_start_date_are_trusted(self):
+        self.assertEqual(self.artists("this_year", {"this_year": {"artists": [{"artist_name": "Fresh"}]}}), ("Fresh", False))
+
+
+if __name__ == "__main__":
+    unittest.main()
