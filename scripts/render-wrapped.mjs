@@ -118,12 +118,14 @@ async function readInput() {
 }
 
 function registerFonts() {
-  GlobalFonts.registerFromPath('./static/font/Nunito-Regular.ttf', 'Nunito');
-  GlobalFonts.registerFromPath('./static/font/Nunito-Bold.ttf', 'Nunito');
+  // canvas needs the weight of every file, otherwise the last one registered draws all of them
+  GlobalFonts.registerFromPath('./static/font/Nunito-Regular.ttf', 'Nunito', { weight: 400 });
+  GlobalFonts.registerFromPath('./static/font/Nunito-Bold.ttf', 'Nunito', { weight: 700 });
   // same fonts the editor offers, so api posters match what people see on the site
   for (const file of readdirSync(RENDER_FONT_DIR)) {
     if (file.endsWith('.ttf')) {
-      GlobalFonts.registerFromPath(join(RENDER_FONT_DIR, file), RENDER_FONT_FAMILIES[file.split('-')[0]] || file.split('-')[0]);
+      const [name, weight] = file.slice(0, -4).split('-');
+      GlobalFonts.registerFromPath(join(RENDER_FONT_DIR, file), RENDER_FONT_FAMILIES[name] || name, { weight: Number(weight) });
     }
   }
   const cjkFontPath = [

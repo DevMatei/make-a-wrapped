@@ -905,12 +905,79 @@ artistImg.crossOrigin = 'anonymous';
 form.addEventListener('submit', generateWrapped);
 themeSelect.addEventListener('change', handleTemplateChange);
 
-downloadBtn.addEventListener('click', () => {
+const POSTER_FILENAME = 'make-a-wrapped.png';
+let posterDownloadUrl = null;
+
+// ipads pretend to be macs, but macs don't have touchscreens
+function isIOS() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function getPosterBlob() {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error('The poster could not be turned into a PNG.'));
+      }
+    }, 'image/png');
+  });
+}
+
+function downloadPosterFile(blob) {
+  // ios asks before downloading, so the url has to outlive the click. free it on the next download
+  if (posterDownloadUrl) {
+    URL.revokeObjectURL(posterDownloadUrl);
+  }
+  posterDownloadUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.download = 'make-a-wrapped.png';
-  link.href = canvas.toDataURL('image/png');
+  link.download = POSTER_FILENAME;
+  link.href = posterDownloadUrl;
+  document.body.append(link);
   link.click();
-  trackEvent('poster-downloaded', { service: getSelectedService(), template: themeSelect.value });
+  link.remove();
+}
+
+// returns false if the share sheet was closed without saving
+async function savePoster() {
+  const blob = await getPosterBlob();
+  if (isIOS() && navigator.canShare) {
+    const files = [new File([blob], POSTER_FILENAME, { type: 'image/png' })];
+    if (navigator.canShare({ files })) {
+      try {
+        await navigator.share({ files });
+        return true;
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          return false;
+        }
+        console.warn('Share sheet failed, falling back to a download', error);
+      }
+    }
+  }
+  downloadPosterFile(blob);
+  return true;
+}
+
+let isSavingPoster = false;
+
+downloadBtn.addEventListener('click', async () => {
+  if (isSavingPoster) {
+    return;
+  }
+  isSavingPoster = true;
+  try {
+    if (await savePoster()) {
+      trackEvent('poster-downloaded', { service: getSelectedService(), template: themeSelect.value });
+    }
+  } catch (error) {
+    console.error('Poster download failed', error);
+    setStatus("couldn't save the png. try again, or use another browser.", 'error');
+  } finally {
+    isSavingPoster = false;
+  }
 });
 
 badgeTypeChips.forEach((chip) => {
