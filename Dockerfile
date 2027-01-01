@@ -2,7 +2,7 @@
 
 # node only runs the poster renderer, so take the binary and modules from the official image
 # instead of debian's nodejs + npm packages (those pull in hundreds of extra packages)
-FROM node:22-bookworm-slim AS node-deps
+FROM node:26-bookworm-slim AS node-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
