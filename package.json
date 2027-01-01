@@ -10,6 +10,6 @@
     "render-wrapped": "node scripts/render-wrapped.mjs"
   },
   "dependencies": {
-    "@napi-rs/canvas": "1.0.9"
+    "@napi-rs/canvas": "1.2.1"
   }
 }
